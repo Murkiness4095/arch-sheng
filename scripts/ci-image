@@ -92,9 +92,12 @@ case "$profile" in
     ;;
   denial|denial-mobile)
     desktop=(denial/denial sheng/sheng-rotation vulkan-freedreno foot thunar greetd greetd-agreety)
-    if [[ ${SHENG_WITH_DROIDLOOM:-false} == true ]]; then
+    if [[ ${SHENG_WITH_DROIDLOOM:-false} == true || ${SHENG_WITH_DROIDLOOM_GAPPS:-false} == true ]]; then
       printf "\n[droidloom]\nSigLevel = Never\nServer = https://denialwm.github.io/droidloom/\$arch\nCacheServer = https://github.com/denialwm/droidloom/releases/download/packages\n" >> "$target/etc/pacman.conf"
       desktop+=(droidloom/droidloom-runtime droidloom/droidloom-image)
+      if [[ ${SHENG_WITH_DROIDLOOM_GAPPS:-false} == true ]]; then
+        desktop+=(droidloom/droidloom-gapps)
+      fi
     fi
     display_manager=greetd.service
     curl -fsSL --retry 3 https://denialwm.github.io/denial/denial-repo-key.asc -o "$work/denial.asc"

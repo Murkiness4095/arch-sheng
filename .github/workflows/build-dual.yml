@@ -20,6 +20,10 @@ on:
         description: Include Droidloom preview for Denial (unsigned upstream packages)
         type: boolean
         default: false
+      include_droidloom_gapps:
+        description: Include Droidloom with Google Play for Denial
+        type: boolean
+        default: false
       username:
         description: Regular user name
         type: string
@@ -49,6 +53,7 @@ jobs:
       plasma_mobile: ${{ inputs.plasma_mobile }}
       denial_mobile: ${{ inputs.denial_mobile }}
       include_droidloom: ${{ inputs.include_droidloom }}
+      include_droidloom_gapps: ${{ inputs.include_droidloom_gapps }}
       include_firmware: ${{ inputs.include_firmware }}
     secrets:
       SHENG_SIGNING_KEY: ${{ secrets.SHENG_SIGNING_KEY }}
