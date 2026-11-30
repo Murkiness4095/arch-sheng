@@ -37,6 +37,15 @@ jobs:
         env:
           REPO_URL: ${{ vars.SHENG_REPO_URL }}
         run: |
+          set -euo pipefail
+          changed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.name == "kernel-release" and .conclusion == "success") |
+              .steps[] | select(.name == "Mark kernel version or source change" and .conclusion == "success") | .number')
+          if [[ -z $changed ]]; then
+            echo 'The source push did not change the kernel version or pinned commit.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
           published=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
             --jq '.jobs[] | select(.name == "publish" and .conclusion == "success") | .id')
           if [[ -z $published ]]; then
@@ -44,6 +53,13 @@ jobs:
             exit 0
           fi
           [[ $REPO_URL == https://* ]]
+
+          recipe=$(gh api "repos/$GH_REPO/contents/packages/linux-sheng/PKGBUILD?ref=$SOURCE_SHA" --jq .content | base64 --decode)
+          kernel_version=$(sed -n 's/^pkgver=//p' <<< "$recipe")
+          if [[ ! $kernel_version =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+            echo '::error::Cannot read the kernel version from the source PKGBUILD.'
+            exit 1
+          fi
 
           tag="images-${SOURCE_SHA:0:12}-$RUN_ID"
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
@@ -68,7 +84,7 @@ jobs:
           Build: https://github.com/$GH_REPO/actions/runs/$RUN_ID
           NOTES
             gh release create "$tag" --draft --target "$SOURCE_SHA" \
-              --title "Arch Sheng images ${SOURCE_SHA:0:12}" --notes-file release-notes.md
+              --title "Arch Sheng images · Linux $kernel_version · ${SOURCE_SHA:0:12}" --notes-file release-notes.md
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 

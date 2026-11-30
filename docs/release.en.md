@@ -6,12 +6,14 @@
 
 | Event | Pages and GitHub Releases |
 | --- | --- |
-| Push to `main`, including a kernel PR merge | With publication enabled, a successful build and Pages verification trigger a Release. A kernel version change is optional. |
+| Push to `main`, including a kernel PR merge | With publication enabled, a successful build and Pages verification update the rolling repository. Flash images are released only when the push changes the kernel version or pinned source commit. |
 | Wednesday at 10:00 China Standard Time (02:00 UTC) | Rebuilds packages and both TTY layouts, then checks upstream. With no eligible kernel update, the run stops after the check. If it opens a PR, the merge to `main` triggers a separate publication run. |
 | Pull request or manual build | Produces Actions artifacts without deploying Pages or publishing a Release. |
 | Running `pacman -Syu` on the tablet | Updates the installed system from the existing repository without triggering CI. |
 
 A publication run builds and signs one package repository, then builds all seven profiles for both partition layouts. After all 14 images succeed, CI deploys the repository to Pages and verifies the public index, signature, and key against that run's files. The Release workflow then checks and uploads all flash bundles to a draft. It publishes the draft once every bundle and the release checksum manifest are uploaded. If a Pages verification fails, check the public files before redeploying, since the deployment may already be live. [Build workflow](../.github/workflows/build-single.yml) · [Release workflow](../.github/workflows/release-images.yml)
+
+The release title includes the kernel version and source commit.
 
 ## Weekly builds and kernel update PRs
 
