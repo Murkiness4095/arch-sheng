@@ -6,9 +6,17 @@
 
 之前的 Omarchy 版已保留在 [omarchy-archive](https://github.com/Murkiness4095/arch-sheng/tree/omarchy-archive) 标签。已有 Omarchy 安装要换成 Arch Linux ARM，需要按新系统重新安装。
 
+## 下载官方镜像
+
+在 [GitHub Releases](https://github.com/Murkiness4095/arch-sheng/releases) 选择 `flash-userdata-<profile>.zip`（单系统）或 `flash-linux-<profile>.zip`（双系统）。每个 ZIP 都包含对应的 U-Boot、可刷写的 rootfs 和镜像校验和。官方镜像预装签名的 `[sheng]` 软件源和公钥，联网后运行 `sudo pacman -Syu` 即可滚动更新。
+
+每个 Release 提供 TTY、GNOME、Plasma Desktop（`kde`）、Plasma Mobile、Niri、Denial Desktop（`denial`）和 Denial Mobile，单系统和双系统各一份，共 14 个刷机包。单包达到 GitHub 的 2 GiB 限制时，按 Release 说明下载并合并该 ZIP 的编号分片。
+
+`main` 的全部镜像构建成功，并且同一轮签名软件源部署到 GitHub Pages、通过线上校验后，CI 才会发布这批镜像。Fork 配置好 Pages 和软件源后，可设置 Actions 变量 `SHENG_PUBLISH_RELEASES=true` 启用同样的流程。
+
 ## GitHub Actions
 
-推送到 `main` 会由单系统工作流触发一条 ARM64 构建，先生成一次软件包，再并行组装单系统和双系统镜像。下列两个工作流也可独立手动运行。默认包含设备固件。
+推送到 `main` 会由单系统工作流触发一条 ARM64 构建，先生成一次软件包，再并行组装单系统和双系统镜像。正式发布构建涵盖所有桌面配置。下列两个工作流也可独立手动运行。默认包含设备固件。
 
 | 工作流 | 根分区 | 镜像产物 |
 | --- | --- | --- |
@@ -21,6 +29,8 @@
 
 Arch Linux ARM 软件包和设备内核使用同一个 `sudo pacman -Syu` 更新。安装新版 `linux-sheng` 后，pacman 钩子部署 Image、DTB 和模块，构建 initramfs，并写入 extlinux 启动项。U-Boot 平板按键菜单提供旧内核入口。确认新内核可用后执行 `sudo sheng-boot confirm`，启动项生成失败可用 `sudo sheng-boot install` 重试。
 
+从 U-Boot 启动旧内核后，执行 `sudo sheng-boot rollback` 将其设为默认。重装同一版内核会保留这个选择。安装不同版本会默认尝试新版本，并保留旧内核作为回退项。想重新测试当前候选时，执行 `sudo sheng-boot retry` 后重启，验证通过再执行 `sudo sheng-boot confirm`。
+
 主分支构建使用长期密钥签名，并把 `sheng-pacman-repository` 发布到 [Arch Sheng 软件源](https://murkiness4095.github.io/arch-sheng/sheng.db)。新镜像预装公钥和软件源地址。公钥指纹为 `A65F04B9A574102C80A6419C2514325F46504FB2`。内核有变更时递增 `pkgver` 或 `pkgrel`，平板即可通过 `sudo pacman -Syu` 收到新版。
 
 Fork 要让已刷入的设备持续收到自定义包，先在 fork 的 Actions Secrets 中设置 `SHENG_SIGNING_KEY`，填入专用于这个软件源、可在 CI 中无交互使用的 GPG 私钥。在 Actions Variables 中设置 `SHENG_REPO_URL`，填入软件源根目录，例如 `https://用户名.github.io/arch-sheng`。使用 GitHub Pages 时，在 Pages 设置里选择 GitHub Actions 作为发布来源，再设置 `SHENG_PUBLISH_PAGES=true`，推送到 fork 的 `main` 触发首次发布。
@@ -31,11 +41,11 @@ CI 自动用同一把长期密钥签署软件包和仓库索引，并把对应�
 
 每周三北京时间 10:00，CI 跳过成品包缓存，使用 Arch Linux ARM 当前软件源重建包和两种分区布局的 TTY 镜像。面向 `main` 的 PR 也会做构建验证。定时和 PR 构建使用临时签名，不发布到 Pages。fork 如需定时验证，请在 fork 的 Actions 中启用此工作流。
 
-每周构建通过后，CI 比较 `sm8550-mainline` 的默认分支和 `PKGBUILD` 里的 `_upstream_branch`。只有上游把版本更高的 `sheng-X.Y.Z` 分支设为默认，且该分支头部的内核 Makefile 版本与分支名相符，才会产生更新候选。同一默认分支新增提交，或者上游新建分支但未设为默认，都不会触发更新。
+每周构建通过后，CI 比较 `sm8550-mainline` 的默认分支和 `PKGBUILD` 里的 `_upstream_branch`。只有上游把版本更高的 `sheng-X.Y.Z` 分支设为默认，且该分支头部的内核 Makefile 版本与分支名相符，才会产生更新候选。同一默认分支的提交与当前打包版本不同时，运行摘要会显示两端提交和对比链接，供维护者审查。非默认分支保持现有处理方式。
 
 配置 Actions Secret `SHENG_UPDATE_TOKEN` 后，CI 会为候选版本开 PR，更新分支记录、固定提交、包版本和源码校验和。`debian-sheng` 的内核配置由维护者在审查时决定是否同步更新。令牌可使用仅限当前仓库、具备 Contents 和 Pull requests 读写权限的 fine-grained PAT。没有令牌时，候选版本只会出现在运行摘要中。
 
-内核更新 PR 的打包和两种镜像构建都通过后，CI 会自动合并经过验证的提交并触发 `main` 的发布流程。任何检查失败时，PR 会保持打开，等待排查。定时构建失败时查看首个失败步骤，镜像源或网络的临时错误可重跑，依赖或打包错误通过 PR 修复。推送 `main` 后，包签名和两种镜像都成功才会部署 Pages。如果 Pages 部署后的校验失败，先核对线上 `sheng.db`、签名和公钥，因为部署可能已经生效。
+内核更新 PR 的打包和两种镜像构建都通过后，CI 核对受测提交和最新 `main`。候选落后时，CI 更新 PR 分支并等待新一轮验证。通过后自动合并并触发 `main` 的发布流程。要让 GitHub 在合并时也强制检查基线，可为 `main` 设置必需的构建检查并启用 **Require branches to be up to date before merging**。任何检查失败时，PR 会保持打开，等待排查。定时构建失败时查看首个失败步骤，镜像源或网络的临时错误可重跑，依赖或打包错误通过 PR 修复。推送 `main` 后，包签名和两种镜像都成功才会部署 Pages。如果 Pages 部署后的校验失败，先核对线上 `sheng.db`、签名和公钥，因为部署可能已经生效。
 
 发布后如需真机排查，可依次检查 TTY 登录和联网、`pacman -Syu` 安装递增版本的内核、重启核对 `uname -r`，再从 U-Boot 启动旧内核验证回退。回退入口只切换内核和它的启动文件。
 

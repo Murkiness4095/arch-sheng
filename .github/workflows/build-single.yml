@@ -97,7 +97,6 @@ concurrency:
 
 env:
   ARCH_ARM_IMAGE: ghcr.io/menci/archlinuxarm@sha256:3e1074c407fc1a57c2a2117af6920c96a7cc906fa6f1f2da8a4a7fd3aa2c2f4e
-  SHENG_PROFILE: ${{ (inputs.profile == 'kde' && inputs.plasma_mobile && 'plasma-mobile') || (inputs.profile == 'denial' && inputs.denial_mobile && 'denial-mobile') || inputs.profile || 'tty' }}
   INCLUDE_NOCTALIA: ${{ inputs.profile == 'niri' || github.event_name == 'schedule' || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true') }}
   PACKAGE_CACHE_EPOCH: ${{ vars.SHENG_PACKAGE_CACHE_EPOCH || '1' }}
 
@@ -185,15 +184,18 @@ jobs:
           if-no-files-found: error
 
   image:
+    name: ${{ matrix.profile == 'tty' && format('image ({0})', matrix.partlabel) || format('image ({0}, {1})', matrix.partlabel, matrix.profile) }}
     needs: packages
     strategy:
       fail-fast: false
       matrix:
         partlabel: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'schedule') && '["linux","userdata"]' || format('["{0}"]', inputs.partition || 'userdata')) }}
+        profile: ${{ fromJSON((github.event_name == 'push' && vars.SHENG_PUBLISH_PAGES == 'true' && (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true')) && '["tty","gnome","kde","plasma-mobile","niri","denial","denial-mobile"]' || format('["{0}"]', (inputs.profile == 'kde' && inputs.plasma_mobile && 'plasma-mobile') || (inputs.profile == 'denial' && inputs.denial_mobile && 'denial-mobile') || inputs.profile || 'tty')) }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
     env:
       PARTLABEL: ${{ matrix.partlabel }}
+      SHENG_PROFILE: ${{ matrix.profile }}
       UBOOT_REFERENCE: github:Murkiness4095/nixos-sheng/2be57fe7da35b0b98963cc5da233ad6765d5c134
     steps:
       - uses: actions/checkout@v4

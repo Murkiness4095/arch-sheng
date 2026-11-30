@@ -6,9 +6,17 @@ Arch Linux ARM port for the Xiaomi Pad 6S Pro (`sheng`). The build uses `pacstra
 
 The earlier Omarchy port is available under the [omarchy-archive tag](https://github.com/Murkiness4095/arch-sheng/tree/omarchy-archive). Moving an existing Omarchy installation to Arch Linux ARM requires a fresh install.
 
+## Download official images
+
+Choose `flash-userdata-<profile>.zip` for single boot or `flash-linux-<profile>.zip` for dual boot from [GitHub Releases](https://github.com/Murkiness4095/arch-sheng/releases). Each ZIP includes the matching U-Boot image, flashable root filesystem, and image checksums. Official images include the signed `[sheng]` repository and its public key. Connect to the network and run `sudo pacman -Syu` to update.
+
+Each release has 14 flash bundles. Both layouts are available for TTY, GNOME, Plasma Desktop (`kde`), Plasma Mobile, Niri, Denial Desktop (`denial`), and Denial Mobile. If a bundle reaches GitHub’s 2 GiB limit, download and join the numbered ZIP parts as described in the release notes.
+
+CI publishes the full set after all images build and the same run publishes and verifies the signed repository on GitHub Pages. Forks can opt in by setting the Actions variable `SHENG_PUBLISH_RELEASES=true` after configuring Pages and the package repository.
+
 ## GitHub Actions
 
-A push to `main` builds the packages once on ARM64, then assembles both layouts in parallel. You can also run either workflow manually. Both include device firmware by default.
+A push to `main` builds the packages once on ARM64, then assembles both layouts in parallel. Official release builds include every desktop profile. You can also run either workflow manually. Both include device firmware by default.
 
 | Workflow | Root partition | Artifact |
 | --- | --- | --- |
@@ -22,6 +30,8 @@ The default username and password are both `sheng`. Manual builds accept `userna
 ## Rolling updates and signing
 
 Run `sudo pacman -Syu` to update Arch Linux ARM packages and the device kernel. After installing a newer `linux-sheng`, pacman hooks install the kernel image, DTB, and modules, build the initramfs, and write the extlinux entries. Use the tablet buttons in the U-Boot menu to boot the previous kernel. After verifying the new kernel, run `sudo sheng-boot confirm`. If boot entry generation fails, retry with `sudo sheng-boot install`.
+
+After booting the fallback kernel from U-Boot, run `sudo sheng-boot rollback` to make it the default. Reinstalling the same kernel package preserves that choice. Installing a different version makes it the default candidate and retains a fallback. Run `sudo sheng-boot retry` and reboot to try the current candidate again. Confirm it after verifying the boot.
 
 Official images include the [Arch Sheng package repository](https://murkiness4095.github.io/arch-sheng/sheng.db) and its public key. The signing key fingerprint is `A65F04B9A574102C80A6419C2514325F46504FB2`. Increment `pkgver` or `pkgrel` when releasing a changed kernel so pacman can detect the upgrade.
 
@@ -39,11 +49,11 @@ A build without a remote repository uses an embedded repository signed with a te
 
 Every Wednesday at 10:00 China Standard Time (02:00 UTC), CI bypasses the finished package caches and rebuilds against the current Arch Linux ARM repositories. It builds TTY images for both partition layouts. PRs targeting `main` also run build checks. Scheduled and PR builds use temporary signing keys and skip Pages deployment. Enable the workflow in the fork's Actions tab to run scheduled checks there.
 
-After the weekly build passes, CI compares the [sm8550-mainline](https://github.com/ianchb/sm8550-mainline) default branch with `_upstream_branch` in the kernel PKGBUILD. An update qualifies only when upstream makes a newer `sheng-X.Y.Z` branch its default and the kernel version in that branch tip's Makefile matches the branch name. Additional commits on the same default branch and newly created branches that have yet to become default do not qualify.
+After the weekly build passes, CI compares the [sm8550-mainline](https://github.com/ianchb/sm8550-mainline) default branch with `_upstream_branch` in the kernel PKGBUILD. An update qualifies only when upstream makes a newer `sheng-X.Y.Z` branch its default and the kernel version in that branch tip's Makefile matches the branch name. If the same default branch has moved, the run summary lists the packaged commit, the upstream tip and a comparison link for manual review.
 
 Set the Actions secret `SHENG_UPDATE_TOKEN` to open update PRs automatically. A fine-grained PAT scoped to this repository with read and write access to Contents and Pull requests lets the PR trigger CI. Without a token, CI lists eligible updates in the run summary. The PR updates the recorded branch, pinned commit, package version, and source checksum. Review the [debian-sheng](https://github.com/ianchb/debian-sheng) kernel configuration separately.
 
-When packaging and both image checks pass, CI automatically merges the tested kernel update commit and triggers the `main` release workflow. If a check fails, the PR remains open for investigation. For weekly failures, inspect the first failed step. Retry transient network or mirror failures and fix persistent dependency or packaging errors in a PR. Pages deployment on a push to `main` requires successful signing and image builds for both layouts. If the post-deployment check fails, verify the live `sheng.db`, signature, and public key before redeploying. The deployment may already be live.
+When packaging and both image checks pass, CI checks the tested commit against the latest `main`. If the branch is behind, CI updates it and waits for another build. It then merges the validated commit and triggers the `main` release workflow. To enforce the base check at merge time, configure required build checks on `main` and enable **Require branches to be up to date before merging**. If a check fails, the PR remains open for investigation. For weekly failures, inspect the first failed step. Retry transient network or mirror failures and fix persistent dependency or packaging errors in a PR. Pages deployment on a push to `main` requires successful signing and image builds for both layouts. If the post-deployment check fails, verify the live `sheng.db`, signature, and public key before redeploying. The deployment may already be live.
 
 To troubleshoot on hardware after release, check TTY login and networking, install the newer kernel with `pacman -Syu`, reboot and check `uname -r`, then boot the old kernel through U-Boot. The rollback entry switches the kernel and its boot files.
 
