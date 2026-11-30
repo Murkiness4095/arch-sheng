@@ -1,0 +1,77 @@
+name: Refresh kernel update PR branches
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: update-kernel-pr-branch
+  cancel-in-progress: false
+
+jobs:
+  update-base:
+    if: github.ref == 'refs/heads/main' && vars.SHENG_UPDATE_APP_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Find outdated kernel update PRs
+        id: pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          candidates=$(gh pr list --base main --state open --limit 100 \
+            --json number,headRefName,headRefOid,isCrossRepository,isDraft,autoMergeRequest \
+            --jq '[.[] | select(.isCrossRepository == false and .isDraft == false and .autoMergeRequest != null
+              and (.headRefName | test("^codex/linux-sheng-update-[a-f0-9]{12}-[a-f0-9]{12}$")))]')
+          pending=$(jq -r '.[] | [.number, .headRefOid] | @tsv' <<< "$candidates" |
+            while IFS=$'\t' read -r number head; do
+              behind=$(gh api "repos/$GH_REPO/compare/main...$head" --jq .behind_by)
+              if (( behind > 0 )); then
+                printf '%s\t%s\n' "$number" "$head"
+              fi
+            done)
+          {
+            echo 'prs<<EOF_PRS'
+            printf '%s\n' "$pending"
+            echo 'EOF_PRS'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Get the update bot token
+        if: steps.pending.outputs.prs != ''
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.SHENG_UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SHENG_UPDATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Update candidate branches
+        if: steps.pending.outputs.prs != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PRS: ${{ steps.pending.outputs.prs }}
+        run: |
+          set -euo pipefail
+          failed=0
+          while IFS=$'\t' read -r number head; do
+            if result=$(gh api --method PUT "repos/$GH_REPO/pulls/$number/update-branch" \
+              -f expected_head_sha="$head" --silent 2>&1); then
+              continue
+            fi
+            pr=$(gh api "repos/$GH_REPO/pulls/$number")
+            if jq -e --arg head "$head" '.state != "open" or .head.sha != $head' <<< "$pr" >/dev/null; then
+              continue
+            fi
+            printf '::error::Could not update PR #%s. %s\n' "$number" "$result"
+            failed=1
+          done <<< "$PRS"
+          exit "$failed"

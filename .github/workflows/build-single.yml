@@ -85,7 +85,7 @@ on:
     secrets:
       SHENG_SIGNING_KEY:
         required: false
-      SHENG_UPDATE_TOKEN:
+      SHENG_UPDATE_APP_PRIVATE_KEY:
         required: false
 
 permissions:
@@ -266,11 +266,30 @@ jobs:
     name: Arch Sheng PR build
     if: ${{ always() && github.event_name == 'pull_request' }}
     needs: [packages, image]
+    permissions:
+      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require all package and image jobs to succeed
         run: test "${{ needs.packages.result }}" = success && test "${{ needs.image.result }}" = success
+
+      - name: Verify the kernel update changes only the PKGBUILD
+        if: startsWith(github.head_ref, 'codex/linux-sheng-update-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ $HEAD_BRANCH =~ ^codex/linux-sheng-update-[a-f0-9]{12}-[a-f0-9]{12}$ ]]
+          gh api "repos/$GH_REPO/pulls/$PR" |
+            jq -e --arg repo "$GH_REPO" --arg sha "$HEAD_SHA" '
+              .head.repo.full_name == $repo and .head.sha == $sha and .changed_files == 1' >/dev/null
+          gh api "repos/$GH_REPO/pulls/$PR/files?per_page=2" |
+            jq -e 'map(.filename) == ["packages/linux-sheng/PKGBUILD"] and .[0].status == "modified"' >/dev/null
 
   kernel-update:
     if: >-
@@ -284,18 +303,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify kernel updater credentials
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ secrets.SHENG_UPDATE_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          test -n "$GH_TOKEN" || { echo 'SHENG_UPDATE_TOKEN is missing' >&2; exit 1; }
-          gh api user --silent
-          gh api "repos/$GH_REPO/pulls?per_page=1" --silent
+      - name: Get the update bot token
+        if: vars.SHENG_UPDATE_APP_CLIENT_ID != ''
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.SHENG_UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SHENG_UPDATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Check for a linux-sheng update
         env:
-          GH_TOKEN: ${{ secrets.SHENG_UPDATE_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: bash scripts/ci-kernel-update
 
   publish:
