@@ -43,9 +43,14 @@ if [[ $default_branch != "sheng-$version" || $version == "$current" ||
 fi
 echo "linux-sheng candidate: $version ($candidate)." >> "$GITHUB_STEP_SUMMARY"
 if [[ -z ${GH_TOKEN:-} ]]; then
-  echo 'Set SHENG_UPDATE_TOKEN to enable automatic update PRs.' >> "$GITHUB_STEP_SUMMARY"
+  echo 'Configure the Sheng update GitHub App to enable automatic update PRs.' >> "$GITHUB_STEP_SUMMARY"
   exit 0
 fi
+
+gh api 'repos/{owner}/{repo}' --jq .allow_auto_merge | grep -qx true || {
+  echo '::error::Enable repository auto-merge before opening a kernel update PR.'
+  exit 1
+}
 
 pending=$(gh pr list --base main --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("codex/linux-sheng-update-"))] | length')
 if [[ $pending != 0 ]]; then
@@ -66,8 +71,18 @@ git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 git add -- "$recipe"
 git commit -m "Update linux-sheng to $version-$release"
 gh auth setup-git
-if [[ -z $(git ls-remote --heads origin "refs/heads/$branch") ]]; then
+remote_head=$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)
+if [[ -z $remote_head ]]; then
   git push origin "HEAD:refs/heads/$branch"
+  remote_head=$(git rev-parse HEAD)
+else
+  git fetch --no-tags origin "refs/heads/$branch"
+  git diff --exit-code HEAD FETCH_HEAD
 fi
-gh pr create --base main --head "$branch" --title "Update linux-sheng to $version-$release" \
-  --body "Upstream switched its default branch from $pinned_branch to $default_branch ($upstream@$candidate). This PR merges automatically when package and image checks pass."
+
+pr=$(gh pr create --base main --head "$branch" --title "Update linux-sheng to $version-$release" \
+  --body "Upstream switched its default branch from $pinned_branch to $default_branch ($upstream@$candidate). GitHub squash-merges this PR after the required build passes.")
+gh pr merge "$pr" --auto --squash --match-head-commit "$remote_head"
+if [[ $(gh pr view "$pr" --json state,mergeStateStatus --jq '[.state, .mergeStateStatus] | join(":")') == OPEN:BEHIND ]]; then
+  gh pr update-branch "$pr"
+fi
