@@ -1,7 +1,7 @@
 # Device kernel for the Xiaomi Pad 6S Pro.
 pkgname=linux-sheng
-pkgver=7.3.4
-pkgrel=3
+pkgver=7.3.6
+pkgrel=1
 pkgdesc='Linux kernel, modules and device tree for Xiaomi Pad 6S Pro'
 arch=(aarch64)
 url=https://github.com/ianchb/sm8550-mainline
@@ -9,8 +9,8 @@ license=(GPL-2.0-only)
 makedepends=(bc bison flex gettext kmod libelf openssl pahole perl python zstd)
 depends=(arch-sheng)
 options=(!strip !debug)
-_upstream_branch=sheng-7.3.4
-_commit=87ac0f2347eb433933841e6854950dd90e96e6b2
+_upstream_branch=sheng-7.3.6
+_commit=dad79b2aad08bfda4c18be5e1252d493ca58c5f7
 _config_commit=a93aaa1eff77a2bf0552b8dafaa35c1e0880317f
 _src="sm8550-mainline-$_commit"
 source=(
@@ -18,7 +18,7 @@ source=(
   "sm8550-$_config_commit.config::https://raw.githubusercontent.com/ianchb/debian-sheng/$_config_commit/sm8550.config"
 )
 sha256sums=(
-  a445dac4b623931bc35474b507afdadc7d6d4493253e9a8741dc22154665a615
+  48586e7e332002676e91a6b42e18ac2f4742e3b3166688e992151f5ea34e63ff
   cdb60fdfa86c8a16f0d146c961c8acf81be0a5d371e4c46c75526af055b92482
 )
 
