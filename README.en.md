@@ -43,9 +43,9 @@ After the weekly build passes, CI compares the [sm8550-mainline](https://github.
 
 Set the Actions secret `SHENG_UPDATE_TOKEN` to open update PRs automatically. A fine-grained PAT scoped to this repository with read and write access to Contents and Pull requests lets the PR trigger CI. Without a token, CI lists eligible updates in the run summary. The PR updates the recorded branch, pinned commit, package version, and source checksum. Review the [debian-sheng](https://github.com/ianchb/debian-sheng) kernel configuration separately.
 
-If a PR build fails, fix it before merging. For weekly failures, inspect the first failed step. Retry transient network or mirror failures and fix persistent dependency or packaging errors in a PR. Pages deployment on a push to `main` requires successful signing and image builds for both layouts. If the post-deployment check fails, verify the live `sheng.db`, signature, and public key before redeploying. The deployment may already be live.
+When packaging and both image checks pass, CI automatically merges the tested kernel update commit and triggers the `main` release workflow. If a check fails, the PR remains open for investigation. For weekly failures, inspect the first failed step. Retry transient network or mirror failures and fix persistent dependency or packaging errors in a PR. Pages deployment on a push to `main` requires successful signing and image builds for both layouts. If the post-deployment check fails, verify the live `sheng.db`, signature, and public key before redeploying. The deployment may already be live.
 
-For hardware validation, check TTY login and networking, install the newer kernel with `pacman -Syu`, reboot and check `uname -r`, then boot the old kernel through U-Boot. The rollback entry switches the kernel and its boot files.
+To troubleshoot on hardware after release, check TTY login and networking, install the newer kernel with `pacman -Syu`, reboot and check `uname -r`, then boot the old kernel through U-Boot. The rollback entry switches the kernel and its boot files.
 
 ## Desktop profiles
 

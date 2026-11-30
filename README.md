@@ -35,9 +35,9 @@ CI 自动用同一把长期密钥签署软件包和仓库索引，并把对应�
 
 配置 Actions Secret `SHENG_UPDATE_TOKEN` 后，CI 会为候选版本开 PR，更新分支记录、固定提交、包版本和源码校验和。`debian-sheng` 的内核配置由维护者在审查时决定是否同步更新。令牌可使用仅限当前仓库、具备 Contents 和 Pull requests 读写权限的 fine-grained PAT。没有令牌时，候选版本只会出现在运行摘要中。
 
-PR 构建失败时先修复再合并。定时构建失败时查看首个失败步骤，镜像源或网络的临时错误可重跑，依赖或打包错误通过 PR 修复。推送 `main` 后，包签名和两种镜像都成功才会部署 Pages。如果 Pages 部署后的校验失败，先核对线上 `sheng.db`、签名和公钥，因为部署可能已经生效。
+内核更新 PR 的打包和两种镜像构建都通过后，CI 会自动合并经过验证的提交并触发 `main` 的发布流程。任何检查失败时，PR 会保持打开，等待排查。定时构建失败时查看首个失败步骤，镜像源或网络的临时错误可重跑，依赖或打包错误通过 PR 修复。推送 `main` 后，包签名和两种镜像都成功才会部署 Pages。如果 Pages 部署后的校验失败，先核对线上 `sheng.db`、签名和公钥，因为部署可能已经生效。
 
-首轮真机验收依次检查 TTY 登录和联网、`pacman -Syu` 安装递增版本的内核、重启核对 `uname -r`，再从 U-Boot 启动旧内核验证回退。回退入口只切换内核和它的启动文件。
+发布后如需真机排查，可依次检查 TTY 登录和联网、`pacman -Syu` 安装递增版本的内核、重启核对 `uname -r`，再从 U-Boot 启动旧内核验证回退。回退入口只切换内核和它的启动文件。
 
 设备适配参考 [debian-sheng](https://github.com/ianchb/debian-sheng)，U-Boot 构建复用 [nixos-sheng](https://github.com/Murkiness4095/nixos-sheng)。
 

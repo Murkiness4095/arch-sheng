@@ -58,4 +58,4 @@ if [[ -z $(git ls-remote --heads origin "refs/heads/$branch") ]]; then
   git push origin "HEAD:refs/heads/$branch"
 fi
 gh pr create --base main --head "$branch" --title "Update linux-sheng to $version-$release" \
-  --body "Upstream switched its default branch from $pinned_branch to $default_branch ($upstream@$candidate). Verify the new kernel and U-Boot rollback on the tablet before merging."
+  --body "Upstream switched its default branch from $pinned_branch to $default_branch ($upstream@$candidate). This PR merges automatically when package and image checks pass."
