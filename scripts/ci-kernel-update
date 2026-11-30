@@ -1,0 +1,61 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+recipe=packages/linux-sheng/PKGBUILD
+upstream=ianchb/sm8550-mainline
+current=$(sed -n 's/^pkgver=//p' "$recipe")
+pinned_branch=$(sed -n 's/^_upstream_branch=//p' "$recipe")
+[[ $pinned_branch =~ ^sheng-[0-9]+\.[0-9]+\.[0-9]+$ ]]
+ref=$(git ls-remote --symref "https://github.com/$upstream" HEAD)
+default_branch=$(awk '$1 == "ref:" && $3 == "HEAD" { sub(/^refs\/heads\//, "", $2); print $2 }' <<< "$ref")
+candidate=$(awk '$2 == "HEAD" && NF == 2 { print $1 }' <<< "$ref")
+[[ -n $default_branch && $candidate =~ ^[a-f0-9]{40}$ ]]
+if [[ $default_branch == "$pinned_branch" ]]; then
+  echo "Upstream still defaults to $pinned_branch. Skipping commits on the same branch." >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+if [[ ! $default_branch =~ ^sheng-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Review unexpected upstream default branch: $default_branch." >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+
+makefile=$(curl -fsSL --retry 3 "https://raw.githubusercontent.com/$upstream/$candidate/Makefile")
+version=$(awk '$1 == "VERSION" { major=$3 }
+               $1 == "PATCHLEVEL" { minor=$3 }
+               $1 == "SUBLEVEL" { print major "." minor "." $3; exit }' <<< "$makefile")
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+if [[ $default_branch != "sheng-$version" || $version == "$current" ||
+      $(printf '%s\n' "$current" "$version" | sort -V | tail -n1) != "$version" ]]; then
+  echo "Review linux-sheng upstream manually (packaged: $current, default: $default_branch, Makefile: $version)." >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+echo "linux-sheng candidate: $version ($candidate)." >> "$GITHUB_STEP_SUMMARY"
+if [[ -z ${GH_TOKEN:-} ]]; then
+  echo 'Set SHENG_UPDATE_TOKEN to enable automatic update PRs.' >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+
+pending=$(gh pr list --base main --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("codex/linux-sheng-update-"))] | length')
+if [[ $pending != 0 ]]; then
+  echo 'A linux-sheng update PR is already open.' >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+
+release=1
+archive=$(mktemp)
+trap 'rm -f -- "$archive"' EXIT
+curl -fsSL --retry 3 --output "$archive" "https://codeload.github.com/$upstream/tar.gz/$candidate"
+read -r checksum _ < <(sha256sum "$archive")
+sed -i -E "s/^pkgver=.*/pkgver=$version/; s/^pkgrel=.*/pkgrel=$release/; s/^_upstream_branch=.*/_upstream_branch=$default_branch/; s/^_commit=.*/_commit=$candidate/; /^sha256sums=\\($/{n;s/[a-f0-9]{64}/$checksum/;}" "$recipe"
+git diff --check
+branch=codex/linux-sheng-update-${candidate:0:12}-$(git rev-parse --short=12 HEAD)
+git config user.name 'arch-sheng update bot'
+git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+git add -- "$recipe"
+git commit -m "Update linux-sheng to $version-$release"
+gh auth setup-git
+if [[ -z $(git ls-remote --heads origin "refs/heads/$branch") ]]; then
+  git push origin "HEAD:refs/heads/$branch"
+fi
+gh pr create --base main --head "$branch" --title "Update linux-sheng to $version-$release" \
+  --body "Upstream switched its default branch from $pinned_branch to $default_branch ($upstream@$candidate). Verify the new kernel and U-Boot rollback on the tablet before merging."

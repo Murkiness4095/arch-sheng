@@ -3,6 +3,11 @@ name: Build Arch Sheng (single boot)
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Wednesday at 10:00 Asia/Shanghai.
+    - cron: '0 2 * * 3'
   workflow_dispatch:
     inputs:
       profile:
@@ -76,6 +81,8 @@ on:
     secrets:
       SHENG_SIGNING_KEY:
         required: false
+      SHENG_UPDATE_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -87,7 +94,7 @@ concurrency:
 env:
   ARCH_ARM_IMAGE: ghcr.io/menci/archlinuxarm@sha256:3e1074c407fc1a57c2a2117af6920c96a7cc906fa6f1f2da8a4a7fd3aa2c2f4e
   SHENG_PROFILE: ${{ (inputs.profile == 'kde' && inputs.plasma_mobile && 'plasma-mobile') || (inputs.profile == 'denial' && inputs.denial_mobile && 'denial-mobile') || inputs.profile || 'tty' }}
-  INCLUDE_NOCTALIA: ${{ inputs.profile == 'niri' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true') }}
+  INCLUDE_NOCTALIA: ${{ inputs.profile == 'niri' || github.event_name == 'schedule' || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true') }}
   PACKAGE_CACHE_EPOCH: ${{ vars.SHENG_PACKAGE_CACHE_EPOCH || '1' }}
 
 jobs:
@@ -99,19 +106,21 @@ jobs:
       - name: Prepare runner-owned output directories
         run: mkdir -p dist/unsigned build/ccache
       - name: Cache unsigned device packages
+        if: github.event_name != 'schedule'
         id: device
         uses: actions/cache@v4
         with:
           path: dist/unsigned/device
           key: device-${{ runner.arch }}-${{ env.ARCH_ARM_IMAGE }}-${{ env.PACKAGE_CACHE_EPOCH }}-${{ hashFiles('scripts/ci-packages', 'packages/arch-sheng/**', 'packages/libssc/**', 'packages/xiaomi-sheng-thp/**', 'packages/sheng-devauth/**', 'packages/xiaomi-pen-status/**', 'packages/sheng-rotation/**', 'packages/sheng-audio/**', 'packages/sheng-mipps-auth/**') }}
       - name: Cache unsigned kernel
+        if: github.event_name != 'schedule'
         id: kernel
         uses: actions/cache@v4
         with:
           path: dist/unsigned/kernel
           key: kernel-${{ runner.arch }}-${{ env.ARCH_ARM_IMAGE }}-${{ env.PACKAGE_CACHE_EPOCH }}-${{ hashFiles('scripts/ci-packages', 'packages/linux-sheng/**') }}
       - name: Cache unsigned Noctalia
-        if: env.INCLUDE_NOCTALIA == 'true'
+        if: env.INCLUDE_NOCTALIA == 'true' && github.event_name != 'schedule'
         id: niri
         uses: actions/cache@v4
         with:
@@ -148,9 +157,9 @@ jobs:
           fi
       - name: Sign the sheng package repository
         env:
-          SHENG_SIGNING_KEY: ${{ github.ref == 'refs/heads/main' && secrets.SHENG_SIGNING_KEY || '' }}
+          SHENG_SIGNING_KEY: ${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && secrets.SHENG_SIGNING_KEY || '' }}
           PUBLISH_PAGES: ${{ vars.SHENG_PUBLISH_PAGES || 'false' }}
-          SHENG_REPO_URL: ${{ github.ref == 'refs/heads/main' && vars.SHENG_REPO_URL || '' }}
+          SHENG_REPO_URL: ${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && vars.SHENG_REPO_URL || '' }}
         run: |
           if [[ -n $SHENG_REPO_URL && -z $SHENG_SIGNING_KEY ]]; then
             echo 'SHENG_REPO_URL requires a persistent SHENG_SIGNING_KEY' >&2
@@ -170,43 +179,12 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true'
-    needs: packages
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: sheng-pacman-repository
-          path: repository
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: repository
-      - uses: actions/deploy-pages@v5.0.1
-        id: deploy
-      - name: Verify published index and signature
-        env:
-          REPO_URL: ${{ vars.SHENG_REPO_URL }}
-        run: |
-          for file in sheng.db sheng.db.sig sheng.asc; do
-            curl -fsSL --retry 6 --retry-all-errors "${REPO_URL%/}/$file?build=$GITHUB_SHA" -o "$RUNNER_TEMP/$file"
-            cmp "repository/$file" "$RUNNER_TEMP/$file"
-          done
-
   image:
-    needs: [packages, publish]
-    if: ${{ !cancelled() && needs.packages.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
+    needs: packages
     strategy:
       fail-fast: false
       matrix:
-        partlabel: ${{ fromJSON(github.event_name == 'push' && '["linux","userdata"]' || format('["{0}"]', inputs.partition || 'userdata')) }}
+        partlabel: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'schedule') && '["linux","userdata"]' || format('["{0}"]', inputs.partition || 'userdata')) }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
     env:
@@ -243,9 +221,9 @@ jobs:
         run: sha256sum -c SHA256SUMS
       - name: Build the Arch Linux ARM root filesystem
         env:
-          SHENG_REPO_URL: ${{ github.ref == 'refs/heads/main' && vars.SHENG_REPO_URL || '' }}
+          SHENG_REPO_URL: ${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && vars.SHENG_REPO_URL || '' }}
           SHENG_USERNAME: ${{ inputs.username || 'sheng' }}
-          SHENG_WITH_FIRMWARE: ${{ github.event_name == 'push' || inputs.include_firmware }}
+          SHENG_WITH_FIRMWARE: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'schedule' || inputs.include_firmware }}
           SHENG_WITH_DROIDLOOM: ${{ inputs.include_droidloom }}
           SHENG_WITH_DROIDLOOM_GAPPS: ${{ inputs.include_droidloom_gapps }}
         run: |
@@ -269,3 +247,47 @@ jobs:
           path: dist/image/
           compression-level: 6
           if-no-files-found: error
+
+  kernel-update:
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check for a linux-sheng update
+        env:
+          GH_TOKEN: ${{ secrets.SHENG_UPDATE_TOKEN }}
+        run: bash scripts/ci-kernel-update
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true'
+    needs: [packages, image]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-pacman-repository
+          path: repository
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: repository
+      - uses: actions/deploy-pages@v5.0.1
+        id: deploy
+      - name: Verify published index and signature
+        env:
+          REPO_URL: ${{ vars.SHENG_REPO_URL }}
+        run: |
+          for file in sheng.db sheng.db.sig sheng.asc; do
+            curl -fsSL --retry 6 --retry-all-errors "${REPO_URL%/}/$file?build=$GITHUB_SHA" -o "$RUNNER_TEMP/$file"
+            cmp "repository/$file" "$RUNNER_TEMP/$file"
+          done

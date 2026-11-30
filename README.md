@@ -1,5 +1,7 @@
 # Arch Sheng
 
+[English](README.en.md) · 简体中文
+
 小米平板 6S Pro（`sheng`）的 Arch Linux ARM 移植。使用 Arch Linux ARM 软件源和 `pacstrap` 生成 aarch64 基础系统，使用 `nixos-sheng` 的 U-Boot 从 ext4 分区启动。镜像可选 TTY、GNOME、Plasma Desktop、Plasma Mobile、Niri、Denial Desktop 或 Denial Mobile，均使用 NetworkManager。
 
 之前的 Omarchy 版已保留在 [omarchy-archive](https://github.com/Murkiness4095/arch-sheng/tree/omarchy-archive) 标签。已有 Omarchy 安装要换成 Arch Linux ARM，需要按新系统重新安装。
@@ -21,7 +23,19 @@ Arch Linux ARM 软件包和设备内核使用同一个 `sudo pacman -Syu` 更新
 
 主分支构建使用长期密钥签名，并把 `sheng-pacman-repository` 发布到 [Arch Sheng 软件源](https://murkiness4095.github.io/arch-sheng/sheng.db)。新镜像预装公钥和软件源地址。公钥指纹为 `A65F04B9A574102C80A6419C2514325F46504FB2`。内核有变更时递增 `pkgver` 或 `pkgrel`，平板即可通过 `sudo pacman -Syu` 收到新版。
 
-Fork 可通过 GitHub Actions Secrets 设置自己的 `SHENG_SIGNING_KEY`，通过 Variables 设置 `SHENG_REPO_URL`。如果用 GitHub Pages 托管，选择 GitHub Actions 作为发布来源，再设置 `SHENG_PUBLISH_PAGES=true`。没有远程软件源配置的构建使用镜像内置的测试仓库。
+Fork 要让已刷入的设备持续收到自定义包，先在 fork 的 Actions Secrets 中设置 `SHENG_SIGNING_KEY`，填入专用于这个软件源、可在 CI 中无交互使用的 GPG 私钥。在 Actions Variables 中设置 `SHENG_REPO_URL`，填入软件源根目录，例如 `https://用户名.github.io/arch-sheng`。使用 GitHub Pages 时，在 Pages 设置里选择 GitHub Actions 作为发布来源，再设置 `SHENG_PUBLISH_PAGES=true`，推送到 fork 的 `main` 触发首次发布。
+
+CI 自动用同一把长期密钥签署软件包和仓库索引，并把对应公钥及源地址写入 fork 的 `main` 镜像。刷入后执行 `sudo pacman -Syu` 即可同时更新 Arch Linux ARM 官方包和 fork 发布的新版 Sheng 包。fork 需要同步上游代码并重新发布，设备才会收到 fork 的内核更新。没有配置远程源的镜像使用临时签名的内置软件源，仍能更新 Arch 官方包，但内置源只有构建时的 Sheng 包。已经刷入这类镜像的设备需要配置远程源并信任经核对的公钥，或刷入配置好远程源的镜像。
+
+## 每周构建与内核更新 PR
+
+每周三北京时间 10:00，CI 跳过成品包缓存，使用 Arch Linux ARM 当前软件源重建包和两种分区布局的 TTY 镜像。面向 `main` 的 PR 也会做构建验证。定时和 PR 构建使用临时签名，不发布到 Pages。fork 如需定时验证，请在 fork 的 Actions 中启用此工作流。
+
+每周构建通过后，CI 比较 `sm8550-mainline` 的默认分支和 `PKGBUILD` 里的 `_upstream_branch`。只有上游把版本更高的 `sheng-X.Y.Z` 分支设为默认，且该分支头部的内核 Makefile 版本与分支名相符，才会产生更新候选。同一默认分支新增提交，或者上游新建分支但未设为默认，都不会触发更新。
+
+配置 Actions Secret `SHENG_UPDATE_TOKEN` 后，CI 会为候选版本开 PR，更新分支记录、固定提交、包版本和源码校验和。`debian-sheng` 的内核配置由维护者在审查时决定是否同步更新。令牌可使用仅限当前仓库、具备 Contents 和 Pull requests 读写权限的 fine-grained PAT。没有令牌时，候选版本只会出现在运行摘要中。
+
+PR 构建失败时先修复再合并。定时构建失败时查看首个失败步骤，镜像源或网络的临时错误可重跑，依赖或打包错误通过 PR 修复。推送 `main` 后，包签名和两种镜像都成功才会部署 Pages。如果 Pages 部署后的校验失败，先核对线上 `sheng.db`、签名和公钥，因为部署可能已经生效。
 
 首轮真机验收依次检查 TTY 登录和联网、`pacman -Syu` 安装递增版本的内核、重启核对 `uname -r`，再从 U-Boot 启动旧内核验证回退。回退入口只切换内核和它的启动文件。
 

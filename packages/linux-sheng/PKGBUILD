@@ -9,6 +9,7 @@ license=(GPL-2.0-only)
 makedepends=(bc bison flex gettext kmod libelf openssl pahole perl python zstd)
 depends=(arch-sheng)
 options=(!strip !debug)
+_upstream_branch=sheng-7.3.4
 _commit=87ac0f2347eb433933841e6854950dd90e96e6b2
 _config_commit=a93aaa1eff77a2bf0552b8dafaa35c1e0880317f
 _src="sm8550-mainline-$_commit"
