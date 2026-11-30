@@ -19,7 +19,7 @@
 
 每周构建通过后，CI 比较 `sm8550-mainline` 的默认分支和 `PKGBUILD` 里的 `_upstream_branch`。只有上游把版本更高的 `sheng-X.Y.Z` 分支设为默认，且该分支头部的内核 Makefile 版本与分支名相符，才会产生更新候选。同一默认分支的提交与当前打包版本不同时，运行摘要会显示两端提交和对比链接，供维护者审查。非默认分支保持现有处理方式。
 
-在此仓库安装 Sheng 更新 GitHub App，授予 Contents 和 Pull requests 读写权限。配置 Actions 变量 `SHENG_UPDATE_APP_CLIENT_ID` 和 Secret `SHENG_UPDATE_APP_PRIVATE_KEY`，并在仓库设置中开启自动合并和 squash 合并。未配置 App 客户端 ID 时，候选版本只会出现在运行摘要中。PR 更新分支记录、固定提交、包版本和源码校验和。`debian-sheng` 的内核配置由维护者审查决定是否同步。
+为 arch-sheng 创建独立的 GitHub App，仅安装到此仓库，授予 Contents 和 Pull requests 读写权限。配置 Actions 变量 `SHENG_UPDATE_APP_CLIENT_ID` 和 Secret `SHENG_UPDATE_APP_PRIVATE_KEY`，并在仓库设置中开启自动合并和 squash 合并。未配置 App 客户端 ID 时，候选版本只会出现在运行摘要中。PR 更新分支记录、固定提交、包版本和源码校验和。`debian-sheng` 的内核配置由维护者审查决定是否同步。
 
 自动内核 PR 必须通过打包和六项镜像构建，覆盖两种分区布局的 TTY、Niri 和 Denial Mobile。`Arch Sheng PR build` 汇总这些任务，并检查同仓 PR 只修改内核 PKGBUILD。更新脚本建 PR 后开启 GitHub 自动合并。`main` 有新提交时，工作流刷新落后的自动更新分支，让 CI 检查新提交。分支保护要求汇总检查通过且分支与 `main` 同步，GitHub 随后以 squash 方式合并，触发发布。在 fork 上开启更新前，先配置相同的分支保护。如果建 PR 后开启自动合并失败，修复日志中报告的问题，再从 PR 页面开启自动合并。如果分支与 `main` 冲突，在 PR 分支上解决冲突。
 

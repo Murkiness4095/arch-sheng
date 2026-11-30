@@ -43,7 +43,7 @@ if [[ $default_branch != "sheng-$version" || $version == "$current" ||
 fi
 echo "linux-sheng candidate: $version ($candidate)." >> "$GITHUB_STEP_SUMMARY"
 if [[ -z ${GH_TOKEN:-} ]]; then
-  echo 'Configure the Sheng update GitHub App to enable automatic update PRs.' >> "$GITHUB_STEP_SUMMARY"
+  echo 'Configure the dedicated Arch Sheng update GitHub App to enable automatic update PRs.' >> "$GITHUB_STEP_SUMMARY"
   exit 0
 fi
 
