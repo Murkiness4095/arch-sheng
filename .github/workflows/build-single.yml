@@ -10,6 +10,10 @@ on:
     - cron: '0 2 * * 3'
   workflow_dispatch:
     inputs:
+      kernel_update_only:
+        description: Check upstream for a kernel update without building images first
+        type: boolean
+        default: false
       profile:
         description: Desktop profile
         type: choice
@@ -99,6 +103,7 @@ env:
 
 jobs:
   packages:
+    if: github.event_name != 'workflow_dispatch' || !inputs.kernel_update_only
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
@@ -249,7 +254,10 @@ jobs:
           if-no-files-found: error
 
   kernel-update:
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'schedule' && needs.image.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.kernel_update_only))
     needs: image
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -257,6 +265,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify kernel updater credentials
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.SHENG_UPDATE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test -n "$GH_TOKEN" || { echo 'SHENG_UPDATE_TOKEN is missing' >&2; exit 1; }
+          gh api user --silent
+          gh api "repos/$GH_REPO/pulls?per_page=1" --silent
       - name: Check for a linux-sheng update
         env:
           GH_TOKEN: ${{ secrets.SHENG_UPDATE_TOKEN }}
