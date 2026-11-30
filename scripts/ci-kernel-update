@@ -5,13 +5,25 @@ recipe=packages/linux-sheng/PKGBUILD
 upstream=ianchb/sm8550-mainline
 current=$(sed -n 's/^pkgver=//p' "$recipe")
 pinned_branch=$(sed -n 's/^_upstream_branch=//p' "$recipe")
+pinned_commit=$(sed -n 's/^_commit=//p' "$recipe")
 [[ $pinned_branch =~ ^sheng-[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ $pinned_commit =~ ^[a-f0-9]{40}$ ]]
 ref=$(git ls-remote --symref "https://github.com/$upstream" HEAD)
 default_branch=$(awk '$1 == "ref:" && $3 == "HEAD" { sub(/^refs\/heads\//, "", $2); print $2 }' <<< "$ref")
 candidate=$(awk '$2 == "HEAD" && NF == 2 { print $1 }' <<< "$ref")
 [[ -n $default_branch && $candidate =~ ^[a-f0-9]{40}$ ]]
 if [[ $default_branch == "$pinned_branch" ]]; then
-  echo "Upstream still defaults to $pinned_branch. Skipping commits on the same branch." >> "$GITHUB_STEP_SUMMARY"
+  if [[ $candidate == "$pinned_commit" ]]; then
+    echo "Upstream $pinned_branch still matches the packaged commit ($pinned_commit)." >> "$GITHUB_STEP_SUMMARY"
+  else
+    {
+      echo "Upstream $pinned_branch differs from the packaged commit."
+      printf -- '- Packaged: `%s`\n' "$pinned_commit"
+      printf -- '- Upstream: `%s`\n' "$candidate"
+      echo "- [Compare commits](https://github.com/$upstream/compare/$pinned_commit...$candidate)"
+      echo "Same-version changes require manual review."
+    } >> "$GITHUB_STEP_SUMMARY"
+  fi
   exit 0
 fi
 if [[ ! $default_branch =~ ^sheng-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

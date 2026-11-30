@@ -28,15 +28,34 @@ release_from_entry() {
   ' "$config"
 }
 
-if [[ ${1:-} == confirm && $# == 1 ]]; then
+boot_default() {
+  awk '$1 == "DEFAULT" { print $2; exit }' "$config"
+}
+
+check_release() {
+  local version=$1 file
+  valid_release "$version" || die "invalid boot entry release $version"
+  for file in Image sheng.dtb initramfs.img; do
+    [[ -s $generations/$version/$file ]] || die "missing $file for $version"
+  done
+  [[ -s $modules/$version/modules.dep ]] || die "missing modules for $version"
+}
+
+[[ $# == 1 ]] || die 'usage: sheng-boot install|confirm|rollback|retry'
+action=$1
+if [[ $action == confirm ]]; then
   running=$(uname -r)
   valid_release "$running" || die 'the running kernel is not a sheng package build'
-  [[ $running == "$(release_from_entry current)" ]] || die 'boot the current entry before confirming it'
+  [[ $(boot_default) == current && $running == "$(release_from_entry current)" ]] ||
+    die 'boot the current default entry before confirming it'
   printf '%s\n' "$running" > "$state/.confirmed"
   mv -f "$state/.confirmed" "$state/confirmed"
   exit
 fi
-[[ ${1:-} == install && $# == 1 ]] || die 'usage: sheng-boot install|confirm'
+case $action in
+  install|rollback|retry) ;;
+  *) die 'usage: sheng-boot install|confirm|rollback|retry' ;;
+esac
 
 [[ -r /etc/sheng/partlabel ]] || die 'configure /etc/sheng/partlabel first'
 partlabel=$(< /etc/sheng/partlabel)
@@ -46,44 +65,52 @@ mkdir -p "$generations" "${config%/*}" "$modules"
 [[ $(findmnt -n -o TARGET -T "$generations") == / ]] || die '/boot/sheng must be on the root filesystem'
 [[ $(findmnt -n -o TARGET -T "${config%/*}") == / ]] || die 'extlinux must be on the root filesystem'
 
-release=$(< "$payload/release")
-valid_release "$release" || die "invalid release $release"
+current=
 previous=
+default=current
 if [[ -e $config ]]; then
   current=$(release_from_entry current)
   previous=$(release_from_entry previous)
-  confirmed=
-  [[ ! -f $state/confirmed ]] || confirmed=$(< "$state/confirmed")
-  if [[ $current != "$release" && ( $current == "$confirmed" || -z $previous ) ]]; then
-    previous=$current
+  default=$(boot_default)
+  [[ $default == current || $default == previous ]] || die 'invalid extlinux default entry'
+fi
+if [[ $action == install ]]; then
+  release=$(< "$payload/release")
+  valid_release "$release" || die "invalid release $release"
+  if [[ $current != "$release" ]]; then
+    confirmed=
+    [[ ! -f $state/confirmed ]] || confirmed=$(< "$state/confirmed")
+    if [[ -z $previous || ( $default == current && $current == "$confirmed" ) ]]; then
+      previous=$current
+    fi
+    [[ $previous != "$release" ]] || previous=
+    default=current
+  fi
+else
+  release=$current
+  valid_release "$release" || die "invalid current boot entry release $release"
+  if [[ $action == rollback ]]; then
+    [[ -n $previous ]] || die 'no previous kernel entry'
+    default=previous
+  else
+    default=current
   fi
 fi
-if [[ -n $previous ]]; then
-  valid_release "$previous" || die "invalid fallback release $previous"
-  if [[ $previous == "$release" ]]; then
-    previous=
-  fi
-fi
-if [[ -n $previous ]]; then
-  for file in Image sheng.dtb initramfs.img; do
-    [[ -s $generations/$previous/$file ]] || die "missing fallback $file for $previous"
-  done
-  [[ -s $modules/$previous/modules.dep ]] || die "missing fallback modules for $previous"
-fi
+[[ -z $previous ]] || check_release "$previous"
 
-stage=$(mktemp -d "$generations/.stage.XXXXXXXX")
+stage=
 module_stage=
 conf_tmp=
 menu_tmp=
 cleanup() {
-  rm -rf -- "$stage"
+  [[ -z $stage ]] || rm -rf -- "$stage"
   [[ -z $module_stage ]] || rm -rf -- "$module_stage"
   [[ -z $conf_tmp ]] || rm -f -- "$conf_tmp"
   [[ -z $menu_tmp ]] || rm -f -- "$menu_tmp"
 }
 trap cleanup EXIT
 
-if [[ ! -e $modules/$release ]]; then
+if [[ $action == install && ! -e $modules/$release ]]; then
   module_stage=$(mktemp -d "$modules/.sheng.XXXXXXXX")
   mkdir -p "$module_stage/usr/lib/modules"
   ln -s usr/lib "$module_stage/lib"
@@ -91,18 +118,16 @@ if [[ ! -e $modules/$release ]]; then
   depmod -b "$module_stage" "$release"
   mv -T "$module_stage/usr/lib/modules/$release" "$modules/$release"
 fi
-[[ -s $modules/$release/modules.dep ]] || die "missing module dependencies for $release"
-
-if [[ ! -e $generations/$release ]]; then
+if [[ $action == install && ! -e $generations/$release ]]; then
+  [[ -s $modules/$release/modules.dep ]] || die "missing module dependencies for $release"
+  stage=$(mktemp -d "$generations/.stage.XXXXXXXX")
   install -m644 "$payload/Image" "$payload/sheng.dtb" "$stage/"
   mkinitcpio -k "$release" -c /usr/share/sheng/mkinitcpio.conf -g "$stage/initramfs.img"
   [[ -s $stage/initramfs.img ]] || die "empty initramfs for $release"
   chmod 755 "$stage"
   mv -T "$stage" "$generations/$release"
 fi
-for file in Image sheng.dtb initramfs.img; do
-  [[ -s $generations/$release/$file ]] || die "missing $file for $release"
-done
+[[ $default == previous ]] || check_release "$release"
 
 entry() {
   local label=$1 version=$2
@@ -115,7 +140,7 @@ entry() {
 
 conf_tmp=$(mktemp "${config%/*}/.extlinux.XXXXXXXX")
 {
-  printf 'DEFAULT current\nPROMPT 0\nTIMEOUT 1\n'
+  printf 'DEFAULT %s\nPROMPT 0\nTIMEOUT 1\n' "$default"
   entry current "$release"
   if [[ -n $previous ]]; then
     entry previous "$previous"
@@ -123,20 +148,29 @@ conf_tmp=$(mktemp "${config%/*}/.extlinux.XXXXXXXX")
 } > "$conf_tmp"
 menu_tmp=$(mktemp "$boot/.sheng-menu.XXXXXXXX")
 {
-  printf 'bootmenu_0=Arch Linux ARM %s=setenv pxe_label_override; run bootlinux\n' "$release"
+  if [[ $default == previous ]]; then
+    printf 'bootmenu_0=Arch Linux ARM fallback %s=setenv pxe_label_override; run bootlinux\n' "$previous"
+    printf 'bootmenu_1=Arch Linux ARM %s=setenv pxe_label_override current; run bootlinux\n' "$release"
+  else
+    printf 'bootmenu_0=Arch Linux ARM %s=setenv pxe_label_override; run bootlinux\n' "$release"
+    if [[ -n $previous ]]; then
+      printf 'bootmenu_1=Arch Linux ARM fallback %s=setenv pxe_label_override previous; run bootlinux\n' "$previous"
+    fi
+  fi
   if [[ -n $previous ]]; then
-    printf 'bootmenu_1=Arch Linux ARM fallback %s=setenv pxe_label_override previous; run bootlinux\n' "$previous"
     printf 'bootmenu_2=Reboot to fastboot=run rebootfastboot\n'
   else
     printf 'bootmenu_1=Reboot to fastboot=run rebootfastboot\n'
   fi
 } > "$menu_tmp"
 chmod 644 "$conf_tmp" "$menu_tmp"
-sync -f "$modules/$release"
+sync -f "$modules"
 sync -f "$boot"
 mv -f "$conf_tmp" "$config"
 mv -f "$menu_tmp" "$boot/sheng-bootmenu.env"
 sync -f "$boot"
+
+[[ $action == install ]] || exit 0
 
 # Keep the running release until reboot even if an intervening upgrade
 # displaced it from both boot entries.

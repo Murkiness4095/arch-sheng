@@ -42,6 +42,19 @@ jobs:
           pr=$(gh pr list --base main --head "$HEAD_BRANCH" --state open \
             --json number,headRefOid,isCrossRepository,files,isDraft |
             jq -er --arg sha "$HEAD_SHA" '
-              .[] | select(.headRefOid == $sha and (.isCrossRepository | not) and (.isDraft | not)
-                and ([.files[].path] == ["packages/linux-sheng/PKGBUILD"])) | .number')
+              first(.[] | select(.headRefOid == $sha and (.isCrossRepository | not) and (.isDraft | not)
+                and ([.files[].path] == ["packages/linux-sheng/PKGBUILD"])) | .number) // ""')
+          if [[ -z $pr ]]; then
+            echo 'The tested commit is no longer the head of an eligible open PR.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          behind=$(gh api "repos/$GH_REPO/compare/main...$HEAD_SHA" --jq .behind_by)
+          if (( behind > 0 )); then
+            GH_TOKEN="$MERGE_TOKEN" gh api --method PUT "repos/$GH_REPO/pulls/$pr/update-branch" \
+              -f expected_head_sha="$HEAD_SHA" --silent
+            echo "Updated PR #$pr with main. Waiting for CI on the new head." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
           GH_TOKEN="$MERGE_TOKEN" gh pr merge "$pr" --merge --match-head-commit "$HEAD_SHA"
