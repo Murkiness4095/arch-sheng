@@ -13,6 +13,8 @@
 
 A publication run builds and signs one package repository, then builds all seven profiles for both partition layouts. After all 14 images succeed, CI deploys the repository to Pages and verifies the public index, signature, and key against that run's files. The Release workflow then checks and uploads all flash bundles to a draft. It publishes the draft once every bundle and the release checksum manifest are uploaded. If a Pages verification fails, check the public files before redeploying, since the deployment may already be live. [Build workflow](../.github/workflows/build-single.yml) · [Release workflow](../.github/workflows/release-images.yml)
 
+The release title includes the kernel version and source commit.
+
 ## Weekly builds and kernel update PRs
 
 Every Wednesday at 10:00 China Standard Time (02:00 UTC), CI bypasses the finished package caches and rebuilds against the current Arch Linux ARM repositories. It builds TTY images for both partition layouts. PRs targeting `main` also run build checks. Scheduled and PR builds use temporary signing keys and skip Pages deployment. Enable the workflow in the fork's Actions tab to run scheduled checks there.

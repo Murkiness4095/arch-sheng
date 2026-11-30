@@ -13,6 +13,8 @@
 
 发布构建先生成并签名一套软件包，再按七种配置各构建单、双系统镜像。14 份镜像全部成功后，CI 部署 Pages，核对线上索引、签名和公钥与当次产物一致。Release 工作流随后校验刷机包并上传到草稿，等全部刷机包和发布校验清单上传成功后公开。Pages 线上校验失败时，先核对线上文件，因为部署可能已经生效。 [构建工作流](../.github/workflows/build-single.yml) · [发布工作流](../.github/workflows/release-images.yml)
 
+Release 标题包含内核版本和构建所用的仓库提交。
+
 ## 每周构建与内核更新 PR
 
 每周三北京时间 10:00，CI 跳过成品包缓存，使用 Arch Linux ARM 当前软件源重建包和两种分区布局的 TTY 镜像。面向 `main` 的 PR 也会做构建验证。定时和 PR 构建使用临时签名，不发布到 Pages。fork 如需定时验证，请在 fork 的 Actions 中启用此工作流。
