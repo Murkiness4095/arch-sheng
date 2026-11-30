@@ -190,7 +190,14 @@ jobs:
       fail-fast: false
       matrix:
         partlabel: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'schedule') && '["linux","userdata"]' || format('["{0}"]', inputs.partition || 'userdata')) }}
-        profile: ${{ fromJSON((github.event_name == 'push' && vars.SHENG_PUBLISH_PAGES == 'true' && (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true')) && '["tty","gnome","kde","plasma-mobile","niri","denial","denial-mobile"]' || format('["{0}"]', (inputs.profile == 'kde' && inputs.plasma_mobile && 'plasma-mobile') || (inputs.profile == 'denial' && inputs.denial_mobile && 'denial-mobile') || inputs.profile || 'tty')) }}
+        profile: >-
+          ${{ fromJSON((github.event_name == 'push' && vars.SHENG_PUBLISH_PAGES == 'true' &&
+            (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true'))
+            && '["tty","gnome","kde","plasma-mobile","niri","denial","denial-mobile"]' ||
+            (github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/linux-sheng-update-'))
+            && '["tty","niri","denial-mobile"]' ||
+            format('["{0}"]', (inputs.profile == 'kde' && inputs.plasma_mobile && 'plasma-mobile') ||
+            (inputs.profile == 'denial' && inputs.denial_mobile && 'denial-mobile') || inputs.profile || 'tty')) }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
     env:
@@ -254,6 +261,16 @@ jobs:
           path: dist/image/
           compression-level: 6
           if-no-files-found: error
+
+  pr-build:
+    name: Arch Sheng PR build
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: [packages, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all package and image jobs to succeed
+        run: test "${{ needs.packages.result }}" = success && test "${{ needs.image.result }}" = success
 
   kernel-update:
     if: >-

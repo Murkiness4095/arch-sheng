@@ -37,7 +37,9 @@ jobs:
           fi
           gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" |
             jq -e '[.jobs[] | select(.conclusion == "success") | .name] |
-              contains(["packages", "image (linux)", "image (userdata)"])' >/dev/null
+              contains(["packages", "Arch Sheng PR build",
+                "image (linux)", "image (linux, niri)", "image (linux, denial-mobile)",
+                "image (userdata)", "image (userdata, niri)", "image (userdata, denial-mobile)"])' >/dev/null
 
           pr=$(gh pr list --base main --head "$HEAD_BRANCH" --state open \
             --json number,headRefOid,isCrossRepository,files,isDraft |

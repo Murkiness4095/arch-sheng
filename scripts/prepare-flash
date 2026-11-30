@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Verify an Arch Sheng flash bundle and print a device-specific command plan."""
+
+import argparse
+import hashlib
+from pathlib import Path
+import re
+import shlex
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+
+BUNDLE = re.compile(
+    r"(flash-(linux|userdata)-(tty|gnome|kde|plasma-mobile|niri|denial|denial-mobile))"
+    r"\.zip(?:\.part-\d{3})?"
+)
+
+
+def unpack(source, destination, name, images):
+    expected = {*images, "SHA256SUMS"}
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
+        work = Path(temporary)
+        archive = source
+        if source.name != f"{name}.zip":
+            parts = sorted(source.parent.glob(f"{name}.zip.part-*"))
+            names = [f"{name}.zip.part-{index:03}" for index in range(len(parts))]
+            if [part.name for part in parts] != names:
+                raise ValueError("bundle parts must be consecutive, starting at part-000")
+            archive = work / f"{name}.zip"
+            with archive.open("wb") as joined:
+                for part in parts:
+                    with part.open("rb") as stream:
+                        shutil.copyfileobj(stream, joined)
+        with zipfile.ZipFile(archive) as bundle:
+            if sorted(bundle.namelist()) != sorted(expected):
+                raise ValueError("unexpected files or missing images in the bundle")
+            extracted = work / name
+            bundle.extractall(extracted, members=sorted(expected))
+        checksums = {}
+        for line in (extracted / "SHA256SUMS").read_text().splitlines():
+            entry = re.fullmatch(r"([0-9a-f]{64})  (?:\./)?([\w.-]+)", line)
+            if not entry or entry[2] in checksums:
+                raise ValueError("invalid image checksum manifest")
+            checksums[entry[2]] = entry[1]
+        if checksums.keys() != set(images):
+            raise ValueError("image checksum manifest does not match the bundle")
+        for image in images:
+            with (extracted / image).open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != checksums[image]:
+                    raise ValueError(f"checksum mismatch for {image}")
+        extracted.rename(destination)
+
+
+def fastboot_output(*args):
+    return subprocess.run(
+        ["fastboot", *args], check=True, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True,
+    ).stdout
+
+
+def inspect_device(requested, partitions):
+    serials = [
+        match[1] for line in fastboot_output("devices").splitlines()
+        if (match := re.fullmatch(r"(\S+)\s+fastboot\s*", line))
+    ]
+    if requested is None and len(serials) == 1:
+        requested = serials[0]
+    if requested is None or requested not in serials:
+        raise ValueError("connect one fastboot device or select its serial with --serial")
+
+    def getvar(key):
+        output = fastboot_output("-s", requested, "getvar", key)
+        match = re.search(rf"^(?:\(bootloader\)\s*)?{re.escape(key)}:\s*(\S+)\s*$", output, re.M)
+        if not match:
+            raise ValueError(f"fastboot did not report {key}")
+        return match[1]
+
+    if getvar("product") != "sheng" or getvar("is-userspace") != "no":
+        raise ValueError("use bootloader fastboot on a Xiaomi Pad 6S Pro (sheng)")
+    slot = getvar("current-slot")
+    if slot not in {"a", "b"}:
+        raise ValueError(f"unexpected active slot: {slot}")
+    print(f"Device: {requested}, active slot: {slot}")
+    for partition, required in partitions.items():
+        available = int(getvar(f"partition-size:{partition}"), 0)
+        if available <= 0 or required > available:
+            raise ValueError(f"{partition} is missing or too small ({available} bytes)")
+        print(f"Partition: {partition} ({available} bytes)")
+    return ["fastboot", "-s", requested]
+
+
+def sparse_size(image):
+    with image.open("rb") as stream:
+        header = stream.read(28)
+    if len(header) != 28:
+        raise ValueError("truncated Android sparse header")
+    magic, major, _, header_size, chunk_size, block_size, blocks, chunks, _ = struct.unpack(
+        "<I4H4I", header
+    )
+    if (magic != 0xED26FF3A or major != 1 or header_size < 28 or chunk_size < 12
+            or not block_size or block_size % 4 or not blocks or not chunks):
+        raise ValueError("invalid Android sparse header")
+    return block_size * blocks
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bundle", type=Path, help="release ZIP or its first .zip.part-000 file")
+    parser.add_argument("--output", type=Path, default=Path.cwd(), help="parent for verified images")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--serial", help="select a connected fastboot device")
+    mode.add_argument("--offline", action="store_true", help="verify and extract without fastboot")
+    args = parser.parse_args()
+    match = BUNDLE.fullmatch(args.bundle.name)
+    if not match or not args.bundle.is_file():
+        parser.error("select an existing flash-<layout>-<profile>.zip or .zip.part-000")
+    name, layout, profile = match.groups()
+    if args.bundle.suffix not in {".zip", ".part-000"}:
+        parser.error("select .zip.part-000 and keep all parts beside it")
+    destination = args.output.resolve() / name
+    if destination.exists():
+        parser.error(f"output already exists: {destination}")
+    args.output.mkdir(parents=True, exist_ok=True)
+
+    boot_name, root_name = f"uboot-{layout}.img", f"rootfs-{layout}-{profile}.img"
+    unpack(args.bundle, destination, name, (boot_name, root_name))
+    boot, root = destination / boot_name, destination / root_name
+    with boot.open("rb") as stream:
+        if stream.read(8) != b"ANDROID!":
+            raise ValueError("U-Boot is missing the Android boot image header")
+    root_size = sparse_size(root)
+    slots = ("b",) if layout == "linux" else ("a", "b")
+
+    print(f"Verified images: {destination}")
+    if args.offline:
+        print("Device checks skipped. Connect the tablet and use a fresh output directory for a checked plan.")
+        return
+    partitions = {layout: root_size}
+    commands = []
+    for slot in slots:
+        partitions[f"dtbo_{slot}"] = 1
+        partitions[f"boot_{slot}"] = boot.stat().st_size
+        commands.extend([
+            ["erase", f"dtbo_{slot}"],
+            ["flash", f"boot_{slot}", str(boot)],
+        ])
+    fastboot = inspect_device(args.serial, partitions)
+    commands.extend([
+        ["erase", layout],
+        ["flash", layout, str(root)],
+    ])
+    if layout == "linux":
+        commands.append(["set_active", "b"])
+    commands.append(["reboot"])
+    print(f"Preview only. The plan replaces the {layout} partition and the boot chain for slot(s) {', '.join(slots)}.")
+    for command in commands:
+        print(shlex.join(fastboot + command))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
+        detail = error.stdout.strip() if isinstance(error, subprocess.CalledProcessError) else error
+        sys.exit(f"prepare-flash: {detail}")

@@ -1,0 +1,53 @@
+# Build and release
+
+[Project home](../README.en.md) · [简体中文](release.md)
+
+## What triggers a release
+
+| Event | Pages and GitHub Releases |
+| --- | --- |
+| Push to `main`, including a kernel PR merge | With publication enabled, a successful build and Pages verification trigger a Release. A kernel version change is optional. |
+| Wednesday at 10:00 China Standard Time (02:00 UTC) | Rebuilds packages and both TTY layouts, then checks upstream. With no eligible kernel update, the run stops after the check. If it opens a PR, the merge to `main` triggers a separate publication run. |
+| Pull request or manual build | Produces Actions artifacts without deploying Pages or publishing a Release. |
+| Running `pacman -Syu` on the tablet | Updates the installed system from the existing repository without triggering CI. |
+
+A publication run builds and signs one package repository, then builds all seven profiles for both partition layouts. After all 14 images succeed, CI deploys the repository to Pages and verifies the public index, signature, and key against that run's files. The Release workflow then checks and uploads all flash bundles to a draft. It publishes the draft once every bundle and the release checksum manifest are uploaded. If a Pages verification fails, check the public files before redeploying, since the deployment may already be live. [Build workflow](../.github/workflows/build-single.yml) · [Release workflow](../.github/workflows/release-images.yml)
+
+## Weekly builds and kernel update PRs
+
+Every Wednesday at 10:00 China Standard Time (02:00 UTC), CI bypasses the finished package caches and rebuilds against the current Arch Linux ARM repositories. It builds TTY images for both partition layouts. PRs targeting `main` also run build checks. Scheduled and PR builds use temporary signing keys and skip Pages deployment. Enable the workflow in the fork's Actions tab to run scheduled checks there.
+
+After the weekly build passes, CI compares the [sm8550-mainline](https://github.com/ianchb/sm8550-mainline) default branch with `_upstream_branch` in the kernel PKGBUILD. An update qualifies only when upstream makes a newer `sheng-X.Y.Z` branch its default and the kernel version in that branch tip's Makefile matches the branch name. If the same default branch has moved, the run summary lists the packaged commit, the upstream tip and a comparison link for manual review.
+
+Set the Actions secret `SHENG_UPDATE_TOKEN` to open update PRs automatically. A fine-grained PAT scoped to this repository with read and write access to Contents and Pull requests lets the PR trigger CI. Without a token, CI lists eligible updates in the run summary. The PR updates the recorded branch, pinned commit, package version, and source checksum. Review the [debian-sheng](https://github.com/ianchb/debian-sheng) kernel configuration separately.
+
+Automatic kernel PRs must pass packaging and six image jobs: TTY, Niri, and Denial Mobile for both partition layouts. The required `Arch Sheng PR build` check summarizes those jobs. After they pass, CI checks the tested commit against the latest `main`. If the branch is behind, CI updates it and waits for another build. It then merges the validated commit and triggers the `main` release workflow. The official repository requires `Arch Sheng PR build` and an up-to-date branch before merging into `main`. Forks can configure the same branch protection. If a check fails, the PR remains open for investigation. For weekly failures, inspect the first failed step. Retry transient network or mirror failures and fix persistent dependency or packaging errors in a PR.
+
+To troubleshoot on hardware after release, check TTY login and networking, install the newer kernel with `pacman -Syu`, reboot and check `uname -r`, then boot the old kernel through U-Boot. The rollback entry switches the kernel and its boot files.
+
+## GitHub Actions
+
+| Workflow | Root partition | Artifact |
+| --- | --- | --- |
+| [Single boot](https://github.com/Murkiness4095/arch-sheng/actions/workflows/build-single.yml) | `userdata` | `flash-userdata-<profile>` |
+| [Dual boot](https://github.com/Murkiness4095/arch-sheng/actions/workflows/build-dual.yml) | `linux` | `flash-linux-<profile>` |
+
+Manual builds accept `username` and `password`. The password is visible in Actions inputs. Use `include_firmware` to control the device firmware overlay.
+
+## Build caches
+
+On pushes to `main`, all image jobs share one package repository signed during the current run. Manual builds can reuse unsigned device, kernel, and Noctalia packages and the matching U-Boot image. Signing keys and signed repository indexes stay out of the build caches.
+
+A kernel package cache miss can still reuse the compiler cache. Changes to package recipes, build scripts, or the pinned build container trigger a rebuild. If an upstream toolchain or library changes ABI, update `SHENG_PACKAGE_CACHE_EPOCH` to invalidate the package and compiler caches.
+
+## Configure a fork
+
+1. Set the Actions secret `SHENG_SIGNING_KEY` to a dedicated GPG private key that CI can use noninteractively.
+2. Set the Actions variable `SHENG_REPO_URL` to the repository root URL, such as `https://your-user.github.io/arch-sheng`.
+3. For GitHub Pages, select **GitHub Actions** as the Pages publishing source, set `SHENG_PUBLISH_PAGES=true`, and push to the fork's `main` branch.
+
+CI signs packages and the repository index with the long-lived key and embeds the corresponding public key and URL in images built from the fork's `main` branch. After flashing, `sudo pacman -Syu` picks up Arch Linux ARM packages and newer Sheng packages published by the fork. Sync upstream changes into the fork and publish them to deliver those changes to installed devices.
+
+A build without a remote repository uses an embedded repository signed with a temporary key. Official Arch Linux ARM packages still receive updates, while the embedded Sheng packages stay at their image-build versions. To receive Sheng updates on a device already using an embedded repository, configure a remote repository and verify its public key before trusting it, or flash an image with that repository preconfigured.
+
+To publish flash images as well, set `SHENG_PUBLISH_RELEASES=true`.

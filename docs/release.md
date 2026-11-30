@@ -1,0 +1,49 @@
+# 构建与发布
+
+[项目首页](../README.md) · [English](release.en.md)
+
+## 什么时候发布 Release
+
+| 事件 | Pages 与 GitHub Releases |
+| --- | --- |
+| 推送到 `main`，包括内核 PR 合并 | 启用发布后，构建和 Pages 校验通过即触发 Release。内核版本可以保持原样。 |
+| 周三北京时间 10:00 定时运行 | 重建软件包和两种 TTY 镜像，再检查上游。没有符合条件的新内核时，流程到此结束，本次不会发 Release。若生成 PR，合并到 `main` 后会另起一次发布构建。 |
+| PR 构建或手动构建 | 只生成 Actions 产物，不部署 Pages 或发 Release。 |
+| 在平板上运行 `pacman -Syu` | 从现有软件源更新已安装系统，不触发 CI。 |
+
+发布构建先生成并签名一套软件包，再按七种配置各构建单、双系统镜像。14 份镜像全部成功后，CI 部署 Pages，核对线上索引、签名和公钥与当次产物一致。Release 工作流随后校验刷机包并上传到草稿，等全部刷机包和发布校验清单上传成功后公开。Pages 线上校验失败时，先核对线上文件，因为部署可能已经生效。 [构建工作流](../.github/workflows/build-single.yml) · [发布工作流](../.github/workflows/release-images.yml)
+
+## 每周构建与内核更新 PR
+
+每周三北京时间 10:00，CI 跳过成品包缓存，使用 Arch Linux ARM 当前软件源重建包和两种分区布局的 TTY 镜像。面向 `main` 的 PR 也会做构建验证。定时和 PR 构建使用临时签名，不发布到 Pages。fork 如需定时验证，请在 fork 的 Actions 中启用此工作流。
+
+每周构建通过后，CI 比较 `sm8550-mainline` 的默认分支和 `PKGBUILD` 里的 `_upstream_branch`。只有上游把版本更高的 `sheng-X.Y.Z` 分支设为默认，且该分支头部的内核 Makefile 版本与分支名相符，才会产生更新候选。同一默认分支的提交与当前打包版本不同时，运行摘要会显示两端提交和对比链接，供维护者审查。非默认分支保持现有处理方式。
+
+配置 Actions Secret `SHENG_UPDATE_TOKEN` 后，CI 会为候选版本开 PR，更新分支记录、固定提交、包版本和源码校验和。`debian-sheng` 的内核配置由维护者在审查时决定是否同步更新。令牌可使用仅限当前仓库、具备 Contents 和 Pull requests 读写权限的 fine-grained PAT。没有令牌时，候选版本只会出现在运行摘要中。
+
+自动内核 PR 要通过打包和六个镜像任务，覆盖 TTY、Niri、Denial Mobile 的单、双系统布局。`Arch Sheng PR build` 必需检查汇总这些结果。通过后，CI 核对受测提交和最新 `main`。候选落后时，CI 更新 PR 分支并等待新一轮验证。通过后自动合并并触发 `main` 的发布流程。官方仓库的 `main` 要求 `Arch Sheng PR build` 通过，并要求候选分支跟上最新 `main`。Fork 可在分支保护中配置同样的检查。任何检查失败时，PR 会保持打开，等待排查。定时构建失败时查看首个失败步骤，镜像源或网络的临时错误可重跑，依赖或打包错误通过 PR 修复。
+
+发布后如需真机排查，可依次检查 TTY 登录和联网、`pacman -Syu` 安装递增版本的内核、重启核对 `uname -r`，再从 U-Boot 启动旧内核验证回退。回退入口只切换内核和它的启动文件。
+
+## GitHub Actions
+
+| 工作流 | 根分区 | 镜像产物 |
+| --- | --- | --- |
+| [单系统](https://github.com/Murkiness4095/arch-sheng/actions/workflows/build-single.yml) | `userdata` | `flash-userdata-<profile>` |
+| [双系统](https://github.com/Murkiness4095/arch-sheng/actions/workflows/build-dual.yml) | `linux` | `flash-linux-<profile>` |
+
+手动构建可用 `username` 和 `password` 设置普通用户。密码会出现在 Actions 输入记录中。`include_firmware` 控制设备固件覆盖层。
+
+## 构建缓存
+
+主分支推送构建只打包和签名一次，所有镜像任务共用同一份签名软件仓库。手动构建也会从 Actions 缓存复用未签名内核包、设备包、Noctalia 包和对应布局的 U-Boot。软件包在当前运行中重新签名，签名密钥和已签名索引不会进入缓存。
+
+内核包缓存未命中时，构建仍会尝试复用 Linux 编译器缓存。软件包配方、构建脚本或固定构建容器有变化时会重新打包。遇到 Arch Linux ARM 上游工具链或库 ABI 变更时，可以更新仓库变量 `SHENG_PACKAGE_CACHE_EPOCH`，让下一次运行重建软件包与编译缓存。
+
+## 配置 Fork
+
+Fork 要让已刷入的设备持续收到自定义包，先在 fork 的 Actions Secrets 中设置 `SHENG_SIGNING_KEY`，填入专用于这个软件源、可在 CI 中无交互使用的 GPG 私钥。在 Actions Variables 中设置 `SHENG_REPO_URL`，填入软件源根目录，例如 `https://用户名.github.io/arch-sheng`。使用 GitHub Pages 时，在 Pages 设置里选择 GitHub Actions 作为发布来源，再设置 `SHENG_PUBLISH_PAGES=true`，推送到 fork 的 `main` 触发首次发布。
+
+CI 自动用同一把长期密钥签署软件包和仓库索引，并把对应公钥及源地址写入 fork 的 `main` 镜像。刷入后执行 `sudo pacman -Syu` 即可同时更新 Arch Linux ARM 官方包和 fork 发布的新版 Sheng 包。fork 需要同步上游代码并重新发布，设备才会收到 fork 的内核更新。没有配置远程源的镜像使用临时签名的内置软件源，仍能更新 Arch 官方包，但内置源只有构建时的 Sheng 包。已经刷入这类镜像的设备需要配置远程源并信任经核对的公钥，或刷入配置好远程源的镜像。
+
+需要同时发布刷机镜像时，设置 `SHENG_PUBLISH_RELEASES=true`。
