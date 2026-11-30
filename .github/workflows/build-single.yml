@@ -318,6 +318,37 @@ jobs:
           UPDATE_APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: bash scripts/ci-kernel-update
 
+  kernel-release:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.SHENG_PUBLISH_PAGES == 'true' &&
+      (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the kernel pin before and after the push
+        id: kernel
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ $BEFORE == 0000000000000000000000000000000000000000 ]]; then
+            exit 0
+          fi
+          recipe=packages/linux-sheng/PKGBUILD
+          previous=$(git show "$BEFORE:$recipe" | sed -nE '/^(pkgver|_commit)=/p')
+          current=$(sed -nE '/^(pkgver|_commit)=/p' "$recipe")
+          if [[ $previous != "$current" ]]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Mark kernel version or source change
+        if: steps.kernel.outputs.changed == 'true'
+        run: echo 'The kernel version or pinned source commit changed.' >> "$GITHUB_STEP_SUMMARY"
+
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true'
     needs: [packages, image]

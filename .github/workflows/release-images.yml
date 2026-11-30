@@ -37,6 +37,15 @@ jobs:
         env:
           REPO_URL: ${{ vars.SHENG_REPO_URL }}
         run: |
+          set -euo pipefail
+          changed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.name == "kernel-release" and .conclusion == "success") |
+              .steps[] | select(.name == "Mark kernel version or source change" and .conclusion == "success") | .number')
+          if [[ -z $changed ]]; then
+            echo 'The source push did not change the kernel version or pinned commit.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
           published=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
             --jq '.jobs[] | select(.name == "publish" and .conclusion == "success") | .id')
           if [[ -z $published ]]; then

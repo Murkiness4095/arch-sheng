@@ -6,7 +6,7 @@
 
 | Event | Pages and GitHub Releases |
 | --- | --- |
-| Push to `main`, including a kernel PR merge | With publication enabled, a successful build and Pages verification trigger a Release. A kernel version change is optional. |
+| Push to `main`, including a kernel PR merge | With publication enabled, a successful build and Pages verification update the rolling repository. Flash images are released only when the push changes the kernel version or pinned source commit. |
 | Wednesday at 10:00 China Standard Time (02:00 UTC) | Rebuilds packages and both TTY layouts, then checks upstream. With no eligible kernel update, the run stops after the check. If it opens a PR, the merge to `main` triggers a separate publication run. |
 | Pull request or manual build | Produces Actions artifacts without deploying Pages or publishing a Release. |
 | Running `pacman -Syu` on the tablet | Updates the installed system from the existing repository without triggering CI. |
