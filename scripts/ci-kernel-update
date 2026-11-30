@@ -3,6 +3,44 @@ set -euo pipefail
 
 recipe=packages/linux-sheng/PKGBUILD
 upstream=ianchb/sm8550-mainline
+enable_auto_merge() {
+  local pr=$1 head=$2 status
+  gh pr merge "$pr" --auto --squash --match-head-commit "$head"
+  status=$(gh pr view "$pr" --json state,mergeStateStatus --jq '[.state, .mergeStateStatus] | join(":")')
+  if [[ $status == OPEN:BEHIND ]]; then
+    gh pr update-branch "$pr"
+  fi
+}
+
+if [[ -n ${GH_TOKEN:-} ]]; then
+  : "${UPDATE_APP_SLUG:?Missing update GitHub App slug}"
+  pending=$(gh pr list --base main --state open --limit 100 \
+    --json number,url,headRefName,headRefOid,isCrossRepository,isDraft,files,autoMergeRequest \
+    --jq '[.[] | select(.headRefName | startswith("codex/linux-sheng-update-"))]')
+  if [[ $pending != '[]' ]]; then
+    candidates=$(jq -r --arg recipe "$recipe" '.[] |
+      select(.isCrossRepository == false and .isDraft == false and .autoMergeRequest == null
+        and (.headRefName | test("^codex/linux-sheng-update-[a-f0-9]{12}-[a-f0-9]{12}$"))
+        and ([.files[].path] == [$recipe])) | [.number, .url, .headRefOid] | @tsv' <<< "$pending")
+    while IFS=$'\t' read -r number url head; do
+      [[ -n $number ]] || continue
+      pr_data=$(gh api "repos/{owner}/{repo}/pulls/$number")
+      if jq -e --arg author "${UPDATE_APP_SLUG}[bot]" --arg head "$head" '
+        .user.login == $author and .head.sha == $head and .state == "open"
+        and .draft == false and .base.ref == "main"
+        and .head.repo.full_name == .base.repo.full_name and .changed_files == 1' <<< "$pr_data" >/dev/null; then
+        files=$(gh api "repos/{owner}/{repo}/pulls/$number/files?per_page=2")
+        if jq -e --arg recipe "$recipe" 'map(.filename) == [$recipe] and .[0].status == "modified"' <<< "$files" >/dev/null; then
+          enable_auto_merge "$url" "$head"
+          echo "Retried auto-merge for kernel update PR #$number." >> "$GITHUB_STEP_SUMMARY"
+        fi
+      fi
+    done <<< "$candidates"
+    echo 'A linux-sheng update PR is already open.' >> "$GITHUB_STEP_SUMMARY"
+    exit 0
+  fi
+fi
+
 current=$(sed -n 's/^pkgver=//p' "$recipe")
 pinned_branch=$(sed -n 's/^_upstream_branch=//p' "$recipe")
 pinned_commit=$(sed -n 's/^_commit=//p' "$recipe")
@@ -52,12 +90,6 @@ gh api 'repos/{owner}/{repo}' --jq .allow_auto_merge | grep -qx true || {
   exit 1
 }
 
-pending=$(gh pr list --base main --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("codex/linux-sheng-update-"))] | length')
-if [[ $pending != 0 ]]; then
-  echo 'A linux-sheng update PR is already open.' >> "$GITHUB_STEP_SUMMARY"
-  exit 0
-fi
-
 release=1
 archive=$(mktemp)
 trap 'rm -f -- "$archive"' EXIT
@@ -82,7 +114,4 @@ fi
 
 pr=$(gh pr create --base main --head "$branch" --title "Update linux-sheng to $version-$release" \
   --body "Upstream switched its default branch from $pinned_branch to $default_branch ($upstream@$candidate). GitHub squash-merges this PR after the required build passes.")
-gh pr merge "$pr" --auto --squash --match-head-commit "$remote_head"
-if [[ $(gh pr view "$pr" --json state,mergeStateStatus --jq '[.state, .mergeStateStatus] | join(":")') == OPEN:BEHIND ]]; then
-  gh pr update-branch "$pr"
-fi
+enable_auto_merge "$pr" "$remote_head"
