@@ -315,6 +315,7 @@ jobs:
       - name: Check for a linux-sheng update
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          UPDATE_APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: bash scripts/ci-kernel-update
 
   publish:
