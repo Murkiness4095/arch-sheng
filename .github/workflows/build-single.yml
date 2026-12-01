@@ -198,6 +198,8 @@ jobs:
   image:
     name: ${{ matrix.profile == 'tty' && format('image ({0})', matrix.partlabel) || format('image ({0}, {1})', matrix.partlabel, matrix.profile) }}
     needs: packages
+    if: >-
+      !cancelled() && needs.packages.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -401,8 +403,11 @@ jobs:
             "$version" "$revision" "$kernel_commit" >> "$GITHUB_OUTPUT"
 
   publish:
-    if: (github.event_name == 'push' || inputs.publish_flash_images) && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true'
     needs: [packages, image]
+    if: >-
+      !cancelled() && needs.packages.result == 'success' && needs.image.result == 'success' &&
+      (github.event_name == 'push' || inputs.publish_flash_images) &&
+      github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read
