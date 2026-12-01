@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+version=${RELEASE_VERSION:?}
+revision=${RELEASE_REVISION:?}
+[[ $version =~ ^[0-9]+(\.[0-9]+)+$ ]]
+[[ $revision =~ ^[1-9][0-9]*(\.[0-9]+)?$ ]]
+tag="sheng-$version-r$revision"
+stage=$(mktemp -d "${RUNNER_TEMP:-/tmp}/arch-sheng-release.XXXXXX")
+trap 'rm -r -- "$stage"' EXIT
+
+draft_release() {
+  local release url="https://github.com/$GH_REPO"
+  if release=$(gh release view "$tag" --json isDraft,targetCommitish 2>"$stage/view.err"); then
+    if [[ $(jq -r .targetCommitish <<< "$release") != "$SOURCE_SHA" ]]; then
+      echo "::error::Release $tag belongs to a different build commit. Bump linux-sheng pkgrel for a new release of this kernel version." >&2
+      return 1
+    fi
+    if [[ $(jq -r .isDraft <<< "$release") == false ]]; then
+      echo "Release $tag is already published." >> "$GITHUB_STEP_SUMMARY"
+      return
+    fi
+  else
+    if ! grep -qx 'release not found' "$stage/view.err"; then
+      cat "$stage/view.err" >&2
+      return 1
+    fi
+    [[ $REPO_URL == https://* ]]
+    [[ $KERNEL_COMMIT =~ ^[0-9a-f]{40}$ ]]
+    cat > "$stage/notes.md" <<NOTES
+Xiaomi Pad 6S Pro (sheng) · Arch Linux ARM
+
+| 安装方式 / Installation | 下载 / Download | 覆盖分区 / Partition overwritten |
+| --- | --- | --- |
+| 单系统 / Single boot | \`flash-userdata-<profile>.zip\` | \`userdata\` |
+| 双系统 / Dual boot | \`flash-linux-<profile>.zip\` | \`linux\` |
+
+可选桌面 / Profiles: TTY, GNOME, Plasma Desktop (\`kde\`), Plasma Mobile, Niri, Denial Desktop (\`denial\`), Denial Mobile.
+
+每个 ZIP 包含配套的 U-Boot、稀疏根文件系统和镜像校验清单。用发布附件中的 \`SHA256SUMS\` 校验下载文件。若 ZIP 分卷，下载全部分卷并按文件名顺序合并。
+Each ZIP includes the matching U-Boot, sparse root filesystem, and image checksums. Verify your downloads against the release's \`SHA256SUMS\`. For a split ZIP, download every part and concatenate them in filename order.
+
+\`\`\`sh
+grep -F '  flash-linux-gnome.zip.part-' SHA256SUMS | sha256sum -c
+cat flash-linux-gnome.zip.part-* > flash-linux-gnome.zip
+\`\`\`
+
+首次登录 / First login: \`sheng\` / \`sheng\`. 登录后修改默认密码。 Change the default password after signing in.
+联网后运行 / Update after connecting: \`sudo pacman -Syu\` ($REPO_URL).
+
+[安装指南]($url/blob/$SOURCE_SHA/docs/install.md) · [Installation guide]($url/blob/$SOURCE_SHA/docs/install.en.md) · [CI]($url/actions/runs/$SOURCE_RUN)
+
+内核提交 / Kernel commit: \`$KERNEL_COMMIT\`
+构建提交 / Build commit: \`$SOURCE_SHA\`
+NOTES
+    gh release create "$tag" --draft --target "$SOURCE_SHA" \
+      --title "Arch Sheng · Linux $version · r$revision" --notes-file "$stage/notes.md"
+  fi
+  echo 'upload=true' >> "$GITHUB_OUTPUT"
+}
+
+upload_bundle() {
+  local layout=$1 profile=$2
+  local zip="flash-$layout-$profile.zip"
+  local assets=("$zip")
+  cd bundle
+  sha256sum --strict --check SHA256SUMS
+  zip -q -6 "$zip" "uboot-$layout.img" "rootfs-$layout-$profile.img" SHA256SUMS
+  if (( $(stat -c %s "$zip") >= 2 * 1024 * 1024 * 1024 )); then
+    split -d -a 3 -b 1900M "$zip" "$zip.part-"
+    assets=("$zip.part-"*)
+  fi
+  mkdir -p "$RUNNER_TEMP/release-sums"
+  sha256sum "${assets[@]}" > "$RUNNER_TEMP/release-sums/SHA256SUMS"
+  gh release upload "$tag" "${assets[@]}" --clobber
+}
+
+publish_release() {
+  local manifests=$1 manifest release_id
+  for manifest in "$manifests"/release-sums-flash-*/SHA256SUMS; do
+    test -s "$manifest"
+    cat "$manifest" >> "$stage/manifest"
+  done
+  cd "$stage"
+  LC_ALL=C sort -k2 manifest > SHA256SUMS
+  gh release upload "$tag" SHA256SUMS --clobber
+  { cat SHA256SUMS; sha256sum SHA256SUMS; } | LC_ALL=C sort -k2 > expected
+  release_id=$(gh release view "$tag" --json databaseId --jq .databaseId)
+  gh api --paginate "repos/$GH_REPO/releases/$release_id/assets?per_page=100" \
+    --jq '.[] |
+      if .state == "uploaded" and (.digest | type == "string" and test("^sha256:[0-9a-f]{64}$"))
+      then "\(.digest | sub("^sha256:"; ""))  \(.name)"
+      else error("Release asset missing a verified SHA-256 digest: \(.name)") end' |
+    LC_ALL=C sort -k2 > uploaded
+  diff -u expected uploaded
+  gh release edit "$tag" --draft=false >> "$GITHUB_STEP_SUMMARY"
+}
+
+case "$1" in
+  draft) draft_release ;;
+  upload) upload_bundle "$2" "$3" ;;
+  publish) publish_release "$2" ;;
+  *) exit 2 ;;
+esac

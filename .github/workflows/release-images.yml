@@ -8,7 +8,7 @@ on:
 
 permissions:
   actions: read
-  contents: write
+  contents: read
 
 concurrency:
   group: release-images-${{ github.event.workflow_run.id }}
@@ -17,11 +17,11 @@ concurrency:
 env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
-  RUN_ID: ${{ github.event.workflow_run.id }}
   SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+  SOURCE_RUN: ${{ github.event.workflow_run.id }}
 
 jobs:
-  prepare:
+  draft:
     if: >-
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.conclusion == 'success' &&
@@ -29,118 +29,96 @@ jobs:
       (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
     outputs:
-      tag: ${{ steps.draft.outputs.tag }}
+      version: ${{ steps.draft.outputs.version }}
+      revision: ${{ steps.draft.outputs.revision }}
+      upload: ${{ steps.draft.outputs.upload }}
     steps:
-      - name: Prepare the release draft
-        id: draft
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          pattern: flash-release-plan
+          merge-multiple: true
+      - id: draft
         env:
           REPO_URL: ${{ vars.SHENG_REPO_URL }}
         run: |
-          set -euo pipefail
-          changed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
-            --jq '.jobs[] | select(.name == "kernel-release" and .conclusion == "success") |
-              .steps[] | select(.name == "Mark kernel version or source change" and .conclusion == "success") | .number')
-          if [[ -z $changed ]]; then
-            echo 'The source push did not change the kernel version or pinned commit.' >> "$GITHUB_STEP_SUMMARY"
+          if [[ ! -f release-plan.json ]]; then
+            echo 'No flash image release planned for this build.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-
-          published=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
-            --jq '.jobs[] | select(.name == "publish" and .conclusion == "success") | .id')
-          if [[ -z $published ]]; then
-            echo 'The source run did not publish and verify the rolling repository.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          [[ $REPO_URL == https://* ]]
-
-          recipe=$(gh api "repos/$GH_REPO/contents/packages/linux-sheng/PKGBUILD?ref=$SOURCE_SHA" --jq .content | base64 --decode)
-          kernel_version=$(sed -n 's/^pkgver=//p' <<< "$recipe")
-          if [[ ! $kernel_version =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
-            echo '::error::Cannot read the kernel version from the source PKGBUILD.'
-            exit 1
-          fi
-
-          tag="images-${SOURCE_SHA:0:12}-$RUN_ID"
-          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
-            if [[ $draft == false ]]; then
-              echo "Release $tag is already published." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-          else
-            cat > release-notes.md <<NOTES
-          Xiaomi Pad 6S Pro (sheng) Arch Linux ARM installation images.
-
-          Choose TTY, GNOME, Plasma Desktop (\`kde\`), Plasma Mobile, Niri, Denial Desktop (\`denial\`), or Denial Mobile.
-          - \`flash-userdata-<profile>.zip\` is for single boot and overwrites \`userdata\`.
-          - \`flash-linux-<profile>.zip\` is for dual boot and overwrites the \`linux\` partition.
-          - If a ZIP is supplied as numbered \`.zip.part-*\` assets, download all its parts and join them in filename order with \`cat flash-<layout>-<profile>.zip.part-* > flash-<layout>-<profile>.zip\`.
-          - Each ZIP includes its matching U-Boot image, sparse root filesystem, and image checksums.
-
-          The images include the signed Sheng repository at $REPO_URL. After connecting to the network, run \`sudo pacman -Syu\` to update.
-          Log in with \`sheng\` / \`sheng\` and change the default password after first boot.
-
-          Source commit: $SOURCE_SHA
-          Build: https://github.com/$GH_REPO/actions/runs/$RUN_ID
-          NOTES
-            gh release create "$tag" --draft --target "$SOURCE_SHA" \
-              --title "Arch Sheng images · Linux $kernel_version · ${SOURCE_SHA:0:12}" --notes-file release-notes.md
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          jq -e --arg sha "$SOURCE_SHA" '.source_sha == $sha' release-plan.json >/dev/null
+          export RELEASE_VERSION RELEASE_REVISION KERNEL_COMMIT
+          RELEASE_VERSION=$(jq -er .version release-plan.json)
+          RELEASE_REVISION=$(jq -er .revision release-plan.json)
+          KERNEL_COMMIT=$(jq -er .kernel_commit release-plan.json)
+          bash scripts/ci-release-images draft
+          printf 'version=%s\nrevision=%s\n' "$RELEASE_VERSION" "$RELEASE_REVISION" >> "$GITHUB_OUTPUT"
 
   upload:
-    needs: prepare
-    if: needs.prepare.outputs.tag != ''
+    needs: draft
+    if: needs.draft.outputs.upload == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
     strategy:
       fail-fast: false
       matrix:
         layout: [linux, userdata]
         profile: [tty, gnome, kde, plasma-mobile, niri, denial, denial-mobile]
     env:
-      TAG: ${{ needs.prepare.outputs.tag }}
-      LAYOUT: ${{ matrix.layout }}
-      PROFILE: ${{ matrix.profile }}
+      RELEASE_VERSION: ${{ needs.draft.outputs.version }}
+      RELEASE_REVISION: ${{ needs.draft.outputs.revision }}
       BUNDLE: flash-${{ matrix.layout }}-${{ matrix.profile }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
-          name: flash-${{ matrix.layout }}-${{ matrix.profile }}
+          name: ${{ env.BUNDLE }}
           path: bundle
       - name: Verify, compress, and upload the flash bundle
-        working-directory: bundle
-        shell: bash
-        run: |
-          sha256sum --strict --check SHA256SUMS
-          zip -6 "$BUNDLE.zip" "uboot-$LAYOUT.img" "rootfs-$LAYOUT-$PROFILE.img" SHA256SUMS
-          if (( $(stat -c %s "$BUNDLE.zip") >= 2 * 1024 * 1024 * 1024 )); then
-            split -d -a 3 -b 1900M "$BUNDLE.zip" "$BUNDLE.zip.part-"
-            gh release upload "$TAG" "$BUNDLE.zip.part-"* --clobber
-          else
-            gh release upload "$TAG" "$BUNDLE.zip" --clobber
-          fi
+        env:
+          LAYOUT: ${{ matrix.layout }}
+          PROFILE: ${{ matrix.profile }}
+        run: bash scripts/ci-release-images upload "$LAYOUT" "$PROFILE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-sums-${{ env.BUNDLE }}
+          path: ${{ runner.temp }}/release-sums/SHA256SUMS
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   publish:
-    needs: [prepare, upload]
+    needs: [draft, upload]
+    env:
+      RELEASE_VERSION: ${{ needs.draft.outputs.version }}
+      RELEASE_REVISION: ${{ needs.draft.outputs.revision }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      TAG: ${{ needs.prepare.outputs.tag }}
+    permissions:
+      actions: read
+      contents: write
     steps:
-      - name: Publish the complete release
-        shell: bash
-        run: |
-          release_id=$(gh release view "$TAG" --json databaseId --jq .databaseId)
-          gh api --paginate "repos/$GH_REPO/releases/$release_id/assets?per_page=100" \
-            --jq '.[] | select(.name != "SHA256SUMS") |
-              if .state == "uploaded" and (.digest | type == "string" and test("^sha256:[0-9a-f]{64}$"))
-              then "\(.digest | sub("^sha256:"; ""))  \(.name)"
-              else error("Release asset missing a verified SHA-256 digest: \(.name)") end' |
-            sort -k2 > SHA256SUMS
-          test -s SHA256SUMS
-          gh release upload "$TAG" SHA256SUMS --clobber
-          gh release edit "$TAG" --draft=false --target "$SOURCE_SHA"
-          gh release view "$TAG" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-sums-flash-*
+          path: ${{ runner.temp }}/release-sums
+      - name: Verify all release assets and publish
+        run: bash scripts/ci-release-images publish "$RUNNER_TEMP/release-sums"

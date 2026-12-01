@@ -325,6 +325,10 @@ jobs:
       (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      version: ${{ steps.kernel.outputs.version }}
+      revision: ${{ steps.kernel.outputs.revision }}
+      kernel_commit: ${{ steps.kernel.outputs.kernel_commit }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -342,12 +346,18 @@ jobs:
           recipe=packages/linux-sheng/PKGBUILD
           previous=$(git show "$BEFORE:$recipe" | sed -nE '/^(pkgver|_commit)=/p')
           current=$(sed -nE '/^(pkgver|_commit)=/p' "$recipe")
-          if [[ $previous != "$current" ]]; then
-            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          if [[ $previous == "$current" ]]; then
+            exit 0
           fi
-      - name: Mark kernel version or source change
-        if: steps.kernel.outputs.changed == 'true'
-        run: echo 'The kernel version or pinned source commit changed.' >> "$GITHUB_STEP_SUMMARY"
+
+          version=$(sed -n 's/^pkgver=//p' "$recipe")
+          revision=$(sed -n 's/^pkgrel=//p' "$recipe")
+          kernel_commit=$(sed -n 's/^_commit=//p' "$recipe")
+          [[ $version =~ ^[0-9]+(\.[0-9]+)+$ ]]
+          [[ $revision =~ ^[1-9][0-9]*(\.[0-9]+)?$ ]]
+          [[ $kernel_commit =~ ^[0-9a-f]{40}$ ]]
+          printf 'version=%s\nrevision=%s\nkernel_commit=%s\n' \
+            "$version" "$revision" "$kernel_commit" >> "$GITHUB_OUTPUT"
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true'
@@ -378,3 +388,25 @@ jobs:
             curl -fsSL --retry 6 --retry-all-errors "${REPO_URL%/}/$file?build=$GITHUB_SHA" -o "$RUNNER_TEMP/$file"
             cmp "repository/$file" "$RUNNER_TEMP/$file"
           done
+
+  release-plan:
+    needs: [kernel-release, publish]
+    if: needs.kernel-release.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Record the verified release build
+        env:
+          VERSION: ${{ needs.kernel-release.outputs.version }}
+          REVISION: ${{ needs.kernel-release.outputs.revision }}
+          KERNEL_COMMIT: ${{ needs.kernel-release.outputs.kernel_commit }}
+        run: |
+          jq -n --arg version "$VERSION" --arg revision "$REVISION" \
+            --arg kernel_commit "$KERNEL_COMMIT" --arg source_sha "$GITHUB_SHA" \
+            '{version: $version, revision: $revision, kernel_commit: $kernel_commit, source_sha: $source_sha}' > release-plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flash-release-plan
+          path: release-plan.json
+          if-no-files-found: error
+          overwrite: true

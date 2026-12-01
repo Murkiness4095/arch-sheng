@@ -11,9 +11,9 @@
 | Pull request or manual build | Produces Actions artifacts without deploying Pages or publishing a Release. |
 | Running `pacman -Syu` on the tablet | Updates the installed system from the existing repository without triggering CI. |
 
-A publication run builds and signs one package repository, then builds all seven profiles for both partition layouts. After all 14 images succeed, CI deploys the repository to Pages and verifies the public index, signature, and key against that run's files. The Release workflow then checks and uploads all flash bundles to a draft. It publishes the draft once every bundle and the release checksum manifest are uploaded. If a Pages verification fails, check the public files before redeploying, since the deployment may already be live. [Build workflow](../.github/workflows/build-single.yml) · [Release workflow](../.github/workflows/release-images.yml)
+A publication run builds and signs one package repository, then builds all seven profiles for both partition layouts. After all 14 images succeed, CI deploys the repository to Pages and verifies the public index, signature, and key against that run's files. After Pages verification, an artifact records the kernel version, revision, and source commit for the release. The Release workflow checks and uploads the flash bundles to a draft, compares the local SHA-256 of every asset with the digest reported by GitHub, and publishes the draft. If a Pages verification fails, check the public files before redeploying, since the deployment may already be live. [Build workflow](../.github/workflows/build-single.yml) · [Release workflow](../.github/workflows/release-images.yml)
 
-The release title includes the kernel version and source commit.
+Release titles follow **Arch Sheng · Linux 7.3.6 · r1**, with a tag such as `sheng-7.3.6-r1`. The revision comes from `pkgrel` in the kernel `PKGBUILD`. Increment `pkgrel` when updating the source pin within the same kernel version. The release notes record the kernel commit, image build commit, and CI link.
 
 ## Weekly builds and kernel update PRs
 

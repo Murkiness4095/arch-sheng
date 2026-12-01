@@ -11,9 +11,9 @@
 | PR 构建或手动构建 | 只生成 Actions 产物，不部署 Pages 或发 Release。 |
 | 在平板上运行 `pacman -Syu` | 从现有软件源更新已安装系统，不触发 CI。 |
 
-发布构建先生成并签名一套软件包，再按七种配置各构建单、双系统镜像。14 份镜像全部成功后，CI 部署 Pages，核对线上索引、签名和公钥与当次产物一致。Release 工作流随后校验刷机包并上传到草稿，等全部刷机包和发布校验清单上传成功后公开。Pages 线上校验失败时，先核对线上文件，因为部署可能已经生效。 [构建工作流](../.github/workflows/build-single.yml) · [发布工作流](../.github/workflows/release-images.yml)
+发布构建先生成并签名一套软件包，再按七种配置各构建单、双系统镜像。14 份镜像全部成功后，CI 部署 Pages，核对线上索引、签名和公钥与当次产物一致。Pages 校验通过后，构建产物会记录这次发布的内核版本、修订号和提交。Release 工作流校验刷机包并上传到草稿，逐一比对本地 SHA-256 和 GitHub 记录的附件摘要，再公开发布。Pages 线上校验失败时，先核对线上文件，因为部署可能已经生效。 [构建工作流](../.github/workflows/build-single.yml) · [发布工作流](../.github/workflows/release-images.yml)
 
-Release 标题包含内核版本和构建所用的仓库提交。
+Release 标题形如 **Arch Sheng · Linux 7.3.6 · r1**，标签为 `sheng-7.3.6-r1`。修订号取自内核 `PKGBUILD` 的 `pkgrel`。同一内核版本更新源码固定提交时，递增 `pkgrel`。发布说明记录内核源码提交、镜像构建提交和 CI 链接。
 
 ## 每周构建与内核更新 PR
 
