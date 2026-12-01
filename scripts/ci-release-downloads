@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+tag=${1:?}
+repo=${GH_REPO:?}
+stage=$(mktemp -d "${RUNNER_TEMP:-/tmp}/arch-sheng-notes.XXXXXX")
+trap 'rm -r -- "$stage"' EXIT
+
+gh release view "$tag" --json body --jq .body |
+  sed '/^<!-- flash-downloads:start -->$/,/^<!-- flash-downloads:end -->$/d' > "$stage/notes.md"
+gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | .name' |
+  LC_ALL=C sort > "$stage/assets"
+
+asset_url="https://github.com/$repo/releases/download/$tag"
+links() {
+  local zip="flash-$1-$2.zip" part label count=0
+  if grep -Fxq "$zip" "$stage/assets"; then
+    printf '[ZIP](%s/%s)' "$asset_url" "$zip"
+    return
+  fi
+  while IFS= read -r part; do
+    printf -v label '%03d' "$count"
+    [[ $part == "$zip.part-$label" ]] || return 1
+    if (( count > 0 )); then printf ' · '; fi
+    printf '[%s](%s/%s)' "$label" "$asset_url" "$part"
+    count=$((count + 1))
+  done < <(grep -F "$zip.part-" "$stage/assets")
+  if (( count < 2 )); then
+    echo "Missing download assets for $zip" >&2
+    return 1
+  fi
+}
+
+{
+  cat <<'NOTES'
+<!-- flash-downloads:start -->
+## 刷机镜像下载 / Flash image downloads
+
+选择桌面和安装方式。若有编号链接，请下载该格内的全部分卷。
+Choose your desktop and installation layout. For numbered links, download every part in the cell.
+
+| 桌面 / Desktop | 单系统 / Single boot (`userdata`) | 双系统 / Dual boot (`linux`) |
+| --- | --- | --- |
+NOTES
+  while IFS='|' read -r profile name; do
+    single=$(links userdata "$profile")
+    dual=$(links linux "$profile")
+    printf '| %s | %s | %s |\n' "$name" "$single" "$dual"
+  done <<'PROFILES'
+tty|TTY
+gnome|GNOME
+kde|Plasma Desktop
+plasma-mobile|Plasma Mobile
+niri|Niri
+denial|Denial Desktop
+denial-mobile|Denial Mobile
+PROFILES
+  if grep -Fxq SHA256SUMS "$stage/assets"; then
+    printf '\n[SHA256SUMS](%s/SHA256SUMS)\n' "$asset_url"
+  fi
+  printf '<!-- flash-downloads:end -->\n'
+} >> "$stage/notes.md"
+
+gh release edit "$tag" --notes-file "$stage/notes.md"

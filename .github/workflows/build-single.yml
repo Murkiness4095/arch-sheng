@@ -262,17 +262,30 @@ jobs:
           compression-level: 6
           if-no-files-found: error
 
+  release-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash tests/release-images.sh
+
   pr-build:
     name: Arch Sheng PR build
     if: ${{ always() && github.event_name == 'pull_request' }}
-    needs: [packages, image]
+    needs: [packages, image, release-check]
     permissions:
       pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require all package and image jobs to succeed
-        run: test "${{ needs.packages.result }}" = success && test "${{ needs.image.result }}" = success
+      - name: Require the package, image, and release checks to succeed
+        run: |
+          test "${{ needs.packages.result }}" = success
+          test "${{ needs.image.result }}" = success
+          test "${{ needs.release-check.result }}" = success
 
       - name: Verify the kernel update changes only the PKGBUILD
         if: startsWith(github.head_ref, 'codex/linux-sheng-update-')

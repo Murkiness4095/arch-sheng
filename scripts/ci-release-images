@@ -6,6 +6,7 @@ revision=${RELEASE_REVISION:?}
 [[ $version =~ ^[0-9]+(\.[0-9]+)+$ ]]
 [[ $revision =~ ^[1-9][0-9]*(\.[0-9]+)?$ ]]
 tag="sheng-$version-r$revision"
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 stage=$(mktemp -d "${RUNNER_TEMP:-/tmp}/arch-sheng-release.XXXXXX")
 trap 'rm -r -- "$stage"' EXIT
 
@@ -66,8 +67,8 @@ upload_bundle() {
   cd bundle
   sha256sum --strict --check SHA256SUMS
   zip -q -6 "$zip" "uboot-$layout.img" "rootfs-$layout-$profile.img" SHA256SUMS
-  if (( $(stat -c %s "$zip") >= 2 * 1024 * 1024 * 1024 )); then
-    split -d -a 3 -b 1900M "$zip" "$zip.part-"
+  if (( $(stat -c %s "$zip") >= ${ZIP_SPLIT_THRESHOLD:-2 * 1024 * 1024 * 1024} )); then
+    split -d -a 3 -b "${ZIP_PART_SIZE:-1900M}" "$zip" "$zip.part-"
     assets=("$zip.part-"*)
   fi
   mkdir -p "$RUNNER_TEMP/release-sums"
@@ -93,6 +94,7 @@ publish_release() {
       else error("Release asset missing a verified SHA-256 digest: \(.name)") end' |
     LC_ALL=C sort -k2 > uploaded
   diff -u expected uploaded
+  bash "$script_dir/ci-release-downloads" "$tag"
   gh release edit "$tag" --draft=false >> "$GITHUB_STEP_SUMMARY"
 }
 
