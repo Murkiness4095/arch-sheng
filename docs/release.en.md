@@ -8,12 +8,16 @@
 | --- | --- |
 | Push to `main`, including a kernel PR merge | With publication enabled, a successful build and Pages verification update the rolling repository. Flash images are released only when the push changes the kernel version or pinned source commit. |
 | Wednesday at 10:00 China Standard Time (02:00 UTC) | Rebuilds packages and both TTY layouts, then checks upstream. With no eligible kernel update, the run stops after the check. If it opens a PR, the merge to `main` triggers a separate publication run. |
-| Pull request or manual build | Produces Actions artifacts without deploying Pages or publishing a Release. |
+| Pull request or regular manual build | Produces Actions artifacts without deploying Pages or publishing a Release. |
 | Running `pacman -Syu` on the tablet | Updates the installed system from the existing repository without triggering CI. |
 
 A publication run builds and signs one package repository, then builds all seven profiles for both partition layouts. After all 14 images succeed, CI deploys the repository to Pages and verifies the public index, signature, and key against that run's files. After Pages verification, an artifact records the kernel version, revision, and source commit for the release. The Release workflow checks and uploads the flash bundles to a draft, compares the local SHA-256 of every asset with the digest reported by GitHub, and publishes the draft. If a Pages verification fails, check the public files before redeploying, since the deployment may already be live. [Build workflow](../.github/workflows/build-single.yml) · [Release workflow](../.github/workflows/release-images.yml)
 
 Release titles follow **Arch Sheng · Linux 7.3.6 · r1**, with a tag such as `sheng-7.3.6-r1`. The revision comes from `pkgrel` in the kernel `PKGBUILD`. Increment `pkgrel` when updating the source pin within the same kernel version. The release notes record the kernel commit, image build commit, and CI link.
+
+## Manually publish an image revision
+
+For fixes to U-Boot, firmware, or the flash images within the same kernel version, increment `pkgrel` in the kernel `PKGBUILD` and merge the change into `main`. In **Build Arch Sheng (single boot)** → **Run workflow**, select `main` and enable `publish_flash_images`. The workflow builds all 14 images with the standard release settings and publishes them after Pages verification. For example, `pkgver=7.3.6` and `pkgrel=2` produce **Arch Sheng · Linux 7.3.6 · r2**.
 
 ## Weekly builds and kernel update PRs
 

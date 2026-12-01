@@ -23,7 +23,7 @@ env:
 jobs:
   draft:
     if: >-
-      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.id == github.event.repository.id &&
       (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true')

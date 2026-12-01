@@ -10,6 +10,10 @@ on:
     - cron: '0 2 * * 3'
   workflow_dispatch:
     inputs:
+      publish_flash_images:
+        description: Publish all flash images from main using the current linux-sheng pkgrel
+        type: boolean
+        default: false
       kernel_update_only:
         description: Check upstream for a kernel update without building images first
         type: boolean
@@ -92,17 +96,25 @@ permissions:
   contents: read
 
 concurrency:
-  group: image-${{ github.ref }}-${{ github.event_name }}-${{ inputs.partition || 'userdata' }}-${{ inputs.profile || 'tty' }}-${{ inputs.plasma_mobile }}-${{ inputs.denial_mobile }}-${{ inputs.include_firmware }}-${{ inputs.include_droidloom }}-${{ inputs.include_droidloom_gapps }}
+  group: >-
+    ${{ (github.event_name == 'push' || inputs.publish_flash_images) && 'image-main-publication' ||
+      format('image-{0}-{1}-{2}-{3}-{4}-{5}-{6}-{7}-{8}', github.ref, github.event_name,
+        inputs.partition || 'userdata', inputs.profile || 'tty', inputs.plasma_mobile,
+        inputs.denial_mobile, inputs.include_firmware, inputs.include_droidloom, inputs.include_droidloom_gapps) }}
   cancel-in-progress: false
 
 env:
   ARCH_ARM_IMAGE: ghcr.io/menci/archlinuxarm@sha256:3e1074c407fc1a57c2a2117af6920c96a7cc906fa6f1f2da8a4a7fd3aa2c2f4e
-  INCLUDE_NOCTALIA: ${{ inputs.profile == 'niri' || github.event_name == 'schedule' || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true') }}
+  INCLUDE_NOCTALIA: ${{ inputs.profile == 'niri' || github.event_name == 'schedule' || github.event_name == 'pull_request' || ((github.event_name == 'push' || inputs.publish_flash_images) && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true') }}
   PACKAGE_CACHE_EPOCH: ${{ vars.SHENG_PACKAGE_CACHE_EPOCH || '1' }}
 
 jobs:
   packages:
-    if: github.event_name != 'workflow_dispatch' || !inputs.kernel_update_only
+    needs: kernel-release
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'workflow_dispatch' || !inputs.kernel_update_only) &&
+      (!inputs.publish_flash_images || needs.kernel-release.result == 'success')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
@@ -162,14 +174,14 @@ jobs:
       - name: Sign the sheng package repository
         env:
           SHENG_SIGNING_KEY: ${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && secrets.SHENG_SIGNING_KEY || '' }}
-          PUBLISH_PAGES: ${{ vars.SHENG_PUBLISH_PAGES || 'false' }}
+          PUBLISH_PAGES: ${{ (github.event_name == 'push' || inputs.publish_flash_images) && vars.SHENG_PUBLISH_PAGES == 'true' }}
           SHENG_REPO_URL: ${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && vars.SHENG_REPO_URL || '' }}
         run: |
           if [[ -n $SHENG_REPO_URL && -z $SHENG_SIGNING_KEY ]]; then
             echo 'SHENG_REPO_URL requires a persistent SHENG_SIGNING_KEY' >&2
             exit 1
           fi
-          if [[ $GITHUB_EVENT_NAME == push && $PUBLISH_PAGES == true && -z $SHENG_REPO_URL ]]; then
+          if [[ $PUBLISH_PAGES == true && -z $SHENG_REPO_URL ]]; then
             echo 'Publishing to Pages requires SHENG_REPO_URL' >&2
             exit 1
           fi
@@ -189,9 +201,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partlabel: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'schedule') && '["linux","userdata"]' || format('["{0}"]', inputs.partition || 'userdata')) }}
+        partlabel: ${{ fromJSON((github.event_name == 'push' || inputs.publish_flash_images || github.event_name == 'pull_request' || github.event_name == 'schedule') && '["linux","userdata"]' || format('["{0}"]', inputs.partition || 'userdata')) }}
         profile: >-
-          ${{ fromJSON((github.event_name == 'push' && vars.SHENG_PUBLISH_PAGES == 'true' &&
+          ${{ fromJSON(((github.event_name == 'push' || inputs.publish_flash_images) && vars.SHENG_PUBLISH_PAGES == 'true' &&
             (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true'))
             && '["tty","gnome","kde","plasma-mobile","niri","denial","denial-mobile"]' ||
             (github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/linux-sheng-update-'))
@@ -236,15 +248,18 @@ jobs:
       - name: Build the Arch Linux ARM root filesystem
         env:
           SHENG_REPO_URL: ${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && vars.SHENG_REPO_URL || '' }}
-          SHENG_USERNAME: ${{ inputs.username || 'sheng' }}
-          SHENG_WITH_FIRMWARE: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'schedule' || inputs.include_firmware }}
-          SHENG_WITH_DROIDLOOM: ${{ inputs.include_droidloom }}
-          SHENG_WITH_DROIDLOOM_GAPPS: ${{ inputs.include_droidloom_gapps }}
+          SHENG_USERNAME: ${{ (inputs.publish_flash_images && 'sheng') || inputs.username || 'sheng' }}
+          SHENG_WITH_FIRMWARE: ${{ github.event_name == 'push' || inputs.publish_flash_images || github.event_name == 'pull_request' || github.event_name == 'schedule' || inputs.include_firmware }}
+          SHENG_WITH_DROIDLOOM: ${{ !inputs.publish_flash_images && inputs.include_droidloom }}
+          SHENG_WITH_DROIDLOOM_GAPPS: ${{ !inputs.publish_flash_images && inputs.include_droidloom_gapps }}
         run: |
           # The caller's dispatch event contains the form value. Read it here
           # to keep the password out of the step's printed environment.
           export SHENG_PASSWORD
           SHENG_PASSWORD=$(jq -r '.inputs.password // ""' "$GITHUB_EVENT_PATH")
+          if [[ ${{ inputs.publish_flash_images == true }} == true ]]; then
+            SHENG_PASSWORD=sheng
+          fi
           SHENG_PASSWORD=${SHENG_PASSWORD:-sheng}
           docker run --rm --privileged --volume "$PWD:/work" --env SHENG_PROFILE \
             --env "BUILD_UID=$(id -u)" --env "BUILD_GID=$(id -g)" \
@@ -308,7 +323,7 @@ jobs:
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' &&
       ((github.event_name == 'schedule' && needs.image.result == 'success') ||
-       (github.event_name == 'workflow_dispatch' && inputs.kernel_update_only))
+       (github.event_name == 'workflow_dispatch' && inputs.kernel_update_only && !inputs.publish_flash_images))
     needs: image
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -333,9 +348,8 @@ jobs:
 
   kernel-release:
     if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      vars.SHENG_PUBLISH_PAGES == 'true' &&
-      (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true')
+      inputs.publish_flash_images ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true' && (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -347,20 +361,30 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Compare the kernel pin before and after the push
+      - name: Select the kernel version and image revision
         id: kernel
         env:
           BEFORE: ${{ github.event.before }}
+          MANUAL_RELEASE: ${{ inputs.publish_flash_images == true }}
+          UPDATE_ONLY: ${{ inputs.kernel_update_only == true }}
+          RELEASE_ENABLED: ${{ github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true' && (github.repository == 'Murkiness4095/arch-sheng' || vars.SHENG_PUBLISH_RELEASES == 'true') }}
         run: |
           set -euo pipefail
-          if [[ $BEFORE == 0000000000000000000000000000000000000000 ]]; then
-            exit 0
-          fi
           recipe=packages/linux-sheng/PKGBUILD
-          previous=$(git show "$BEFORE:$recipe" | sed -nE '/^(pkgver|_commit)=/p')
-          current=$(sed -nE '/^(pkgver|_commit)=/p' "$recipe")
-          if [[ $previous == "$current" ]]; then
-            exit 0
+          if [[ $MANUAL_RELEASE == true ]]; then
+            if [[ $RELEASE_ENABLED != true || $UPDATE_ONLY == true ]]; then
+              echo '::error::Manual image releases require main, Pages and Releases enabled, and kernel_update_only disabled.'
+              exit 1
+            fi
+          else
+            if [[ $BEFORE == 0000000000000000000000000000000000000000 ]]; then
+              exit 0
+            fi
+            previous=$(git show "$BEFORE:$recipe" | sed -nE '/^(pkgver|_commit)=/p')
+            current=$(sed -nE '/^(pkgver|_commit)=/p' "$recipe")
+            if [[ $previous == "$current" ]]; then
+              exit 0
+            fi
           fi
 
           version=$(sed -n 's/^pkgver=//p' "$recipe")
@@ -369,11 +393,15 @@ jobs:
           [[ $version =~ ^[0-9]+(\.[0-9]+)+$ ]]
           [[ $revision =~ ^[1-9][0-9]*(\.[0-9]+)?$ ]]
           [[ $kernel_commit =~ ^[0-9a-f]{40}$ ]]
+          if [[ $MANUAL_RELEASE == true && $revision == 1 ]]; then
+            echo '::error::Increment linux-sheng pkgrel before manually republishing this kernel version.'
+            exit 1
+          fi
           printf 'version=%s\nrevision=%s\nkernel_commit=%s\n' \
             "$version" "$revision" "$kernel_commit" >> "$GITHUB_OUTPUT"
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true'
+    if: (github.event_name == 'push' || inputs.publish_flash_images) && github.ref == 'refs/heads/main' && vars.SHENG_PUBLISH_PAGES == 'true'
     needs: [packages, image]
     runs-on: ubuntu-latest
     permissions:

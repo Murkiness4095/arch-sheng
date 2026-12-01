@@ -8,12 +8,16 @@
 | --- | --- |
 | 推送到 `main`，包括内核 PR 合并 | 启用发布后，构建和 Pages 校验通过即更新软件源。只有本次推送改了内核版本或固定的源码提交，才会发布刷机镜像。 |
 | 周三北京时间 10:00 定时运行 | 重建软件包和两种 TTY 镜像，再检查上游。没有符合条件的新内核时，流程到此结束，本次不会发 Release。若生成 PR，合并到 `main` 后会另起一次发布构建。 |
-| PR 构建或手动构建 | 只生成 Actions 产物，不部署 Pages 或发 Release。 |
+| PR 构建或普通手动构建 | 只生成 Actions 产物，不部署 Pages 或发 Release。 |
 | 在平板上运行 `pacman -Syu` | 从现有软件源更新已安装系统，不触发 CI。 |
 
 发布构建先生成并签名一套软件包，再按七种配置各构建单、双系统镜像。14 份镜像全部成功后，CI 部署 Pages，核对线上索引、签名和公钥与当次产物一致。Pages 校验通过后，构建产物会记录这次发布的内核版本、修订号和提交。Release 工作流校验刷机包并上传到草稿，逐一比对本地 SHA-256 和 GitHub 记录的附件摘要，再公开发布。Pages 线上校验失败时，先核对线上文件，因为部署可能已经生效。 [构建工作流](../.github/workflows/build-single.yml) · [发布工作流](../.github/workflows/release-images.yml)
 
 Release 标题形如 **Arch Sheng · Linux 7.3.6 · r1**，标签为 `sheng-7.3.6-r1`。修订号取自内核 `PKGBUILD` 的 `pkgrel`。同一内核版本更新源码固定提交时，递增 `pkgrel`。发布说明记录内核源码提交、镜像构建提交和 CI 链接。
+
+## 手动发布镜像修订版
+
+如果修复了 U-Boot、固件或刷机内容，内核源码版本可以保持原样。将内核 `PKGBUILD` 的 `pkgrel` 递增并合入 `main`，然后在 **Build Arch Sheng (single boot)** → **Run workflow** 选择 `main`，勾选 `publish_flash_images`。流程会使用正式发布的默认配置构建全部 14 套镜像，并在 Pages 验证通过后发布。例如 `pkgver=7.3.6` 和 `pkgrel=2` 对应 **Arch Sheng · Linux 7.3.6 · r2**。
 
 ## 每周构建与内核更新 PR
 
