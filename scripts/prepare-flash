@@ -109,7 +109,7 @@ def sparse_size(image):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("bundle", type=Path, help="release ZIP or its first .zip.part-000 file")
+    parser.add_argument("bundle", type=Path, help="flash bundle ZIP or its first .zip.part-000 file")
     parser.add_argument("--output", type=Path, default=Path.cwd(), help="parent for verified images")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--serial", help="select a connected fastboot device")

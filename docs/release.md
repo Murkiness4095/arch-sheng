@@ -2,22 +2,9 @@
 
 [项目首页](../README.md) · [English](release.en.md)
 
-## 什么时候发布 Release
+## CI 构建与 Pages
 
-| 事件 | Pages 与 GitHub Releases |
-| --- | --- |
-| 推送到 `main`，包括内核 PR 合并 | 启用发布后，构建和 Pages 校验通过即更新软件源。只有本次推送改了内核版本或固定的源码提交，才会发布刷机镜像。 |
-| 周三北京时间 10:00 定时运行 | 重建软件包和两种 TTY 镜像，再检查上游。没有符合条件的新内核时，流程到此结束，本次不会发 Release。若生成 PR，合并到 `main` 后会另起一次发布构建。 |
-| PR 构建或普通手动构建 | 只生成 Actions 产物，不部署 Pages 或发 Release。 |
-| 在平板上运行 `pacman -Syu` | 从现有软件源更新已安装系统，不触发 CI。 |
-
-发布构建先生成并签名一套软件包，再按七种配置各构建单、双系统镜像。14 份镜像全部成功后，CI 部署 Pages，核对线上索引、签名和公钥与当次产物一致。Pages 校验通过后，构建产物会记录这次发布的内核版本、修订号和提交。Release 工作流校验刷机包并上传到草稿，逐一比对本地 SHA-256 和 GitHub 记录的附件摘要，再公开发布。Pages 线上校验失败时，先核对线上文件，因为部署可能已经生效。 [构建工作流](../.github/workflows/build-single.yml) · [发布工作流](../.github/workflows/release-images.yml)
-
-Release 标题形如 **Arch Sheng · Linux 7.3.6 · r1**，标签为 `sheng-7.3.6-r1`。修订号取自内核 `PKGBUILD` 的 `pkgrel`。同一内核版本更新源码固定提交时，递增 `pkgrel`。发布说明记录内核源码提交、镜像构建提交和 CI 链接。
-
-## 手动发布镜像修订版
-
-如果修复了 U-Boot、固件或刷机内容，内核源码版本可以保持原样。将内核 `PKGBUILD` 的 `pkgrel` 递增并合入 `main`，然后在 **Build Arch Sheng (single boot)** → **Run workflow** 选择 `main`，勾选 `publish_flash_images`。流程会使用正式发布的默认配置构建全部 14 套镜像，并在 Pages 验证通过后发布。例如 `pkgver=7.3.6` 和 `pkgrel=2` 对应 **Arch Sheng · Linux 7.3.6 · r2**。
+推送到 `main` 会构建刷机包，并在启用 Pages 时更新软件源。刷机包可从成功的 [Actions 构建](https://github.com/Murkiness4095/arch-sheng/actions/workflows/build-single.yml)下载。PR 和手动构建也会生成 Actions 产物。
 
 ## 每周构建与内核更新 PR
 
@@ -53,5 +40,3 @@ Release 标题形如 **Arch Sheng · Linux 7.3.6 · r1**，标签为 `sheng-7.3.
 Fork 要让已刷入的设备持续收到自定义包，先在 fork 的 Actions Secrets 中设置 `SHENG_SIGNING_KEY`，填入专用于这个软件源、可在 CI 中无交互使用的 GPG 私钥。在 Actions Variables 中设置 `SHENG_REPO_URL`，填入软件源根目录，例如 `https://用户名.github.io/arch-sheng`。使用 GitHub Pages 时，在 Pages 设置里选择 GitHub Actions 作为发布来源，再设置 `SHENG_PUBLISH_PAGES=true`，推送到 fork 的 `main` 触发首次发布。
 
 CI 自动用同一把长期密钥签署软件包和仓库索引，并把对应公钥及源地址写入 fork 的 `main` 镜像。刷入后执行 `sudo pacman -Syu` 即可同时更新 Arch Linux ARM 官方包和 fork 发布的新版 Sheng 包。fork 需要同步上游代码并重新发布，设备才会收到 fork 的内核更新。没有配置远程源的镜像使用临时签名的内置软件源，仍能更新 Arch 官方包，但内置源只有构建时的 Sheng 包。已经刷入这类镜像的设备需要配置远程源并信任经核对的公钥，或刷入配置好远程源的镜像。
-
-需要同时发布刷机镜像时，设置 `SHENG_PUBLISH_RELEASES=true`。

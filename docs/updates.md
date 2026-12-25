@@ -8,4 +8,4 @@ Arch Linux ARM 软件包和设备内核使用同一个 `sudo pacman -Syu` 更新
 
 主分支构建使用长期密钥签名，并把 `sheng-pacman-repository` 发布到 [Arch Sheng 软件源](https://murkiness4095.github.io/arch-sheng/sheng.db)。新镜像预装公钥和软件源地址。公钥指纹为 `A65F04B9A574102C80A6419C2514325F46504FB2`。内核有变更时递增 `pkgver` 或 `pkgrel`，平板即可通过 `sudo pacman -Syu` 收到新版。
 
-内核回退后，用户态软件包和固件仍使用已安装的版本。CI 何时发新镜像见[发布触发条件](release.md#什么时候发布-release)。
+内核回退后，用户态软件包和固件仍使用已安装的版本。镜像构建见 [CI 构建与 Pages](release.md#ci-构建与-pages)。
