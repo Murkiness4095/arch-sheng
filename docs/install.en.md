@@ -9,11 +9,11 @@
 | Arch single boot | `flash-userdata-<profile>.zip` | `userdata`. Flashing overwrites existing user data. |
 | Android / Arch dual boot | `flash-linux-<profile>.zip` | `linux`. Flashing overwrites any Linux installation on that partition. |
 
-Official releases cover TTY, GNOME, Plasma Desktop (`kde`), Plasma Mobile (`plasma-mobile`), Niri, Denial Desktop (`denial`), and Denial Mobile (`denial-mobile`) in both layouts. Choose one of the 14 bundles for your layout and profile. [GitHub Releases](https://github.com/Murkiness4095/arch-sheng/releases) · [Desktop profiles](desktop.en.md)
+Download the matching `flash-<layout>-<profile>` ZIP from a successful [Actions run](https://github.com/Murkiness4095/arch-sheng/actions/workflows/build-single.yml). See the [desktop profiles](desktop.en.md).
 
 ## Prepare a flash plan
 
-You need an unlocked bootloader, Android platform-tools (`fastboot`), and Python 3.11 or later on the host. Download the matching release ZIP or all numbered parts into one directory. Boot the tablet into bootloader fastboot by powering it off, then holding Volume Down while connecting USB.
+You need an unlocked bootloader, Android platform-tools (`fastboot`), and Python 3.11 or later on the host. Download the matching artifact ZIP or all numbered parts into one directory. Boot the tablet into bootloader fastboot by powering it off, then holding Volume Down while connecting USB.
 
 From the repository root, run the command for your layout. Substitute the desktop profile or pass the first `.zip.part-000` file for a split download.
 

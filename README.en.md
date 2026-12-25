@@ -8,9 +8,9 @@ The current [kernel package recipe](packages/linux-sheng/PKGBUILD) records the p
 
 | What you want to do | Start here |
 | --- | --- |
-| Download an image and check the flashing layout | [GitHub Releases](https://github.com/Murkiness4095/arch-sheng/releases) · [Installation guide](docs/install.en.md) |
+| Download an image and check the flashing layout | [Actions artifacts](https://github.com/Murkiness4095/arch-sheng/actions/workflows/build-single.yml) · [Installation guide](docs/install.en.md) |
 | Update an existing system or roll back its kernel | [Rolling updates and kernel rollback](docs/updates.en.md) |
 | Choose a desktop or find keyboard and input settings | [Desktop profiles](docs/desktop.en.md) |
 | Understand release triggers or maintain a package repository | [Build and release](docs/release.en.md) |
 
-Wednesday's scheduled run checks the build and looks for a new kernel. With no eligible kernel update, it publishes no Release. Publication starts with a push to `main`, including an automatically merged kernel update PR.
+Wednesday’s scheduled run checks the build and looks for kernel updates. Pushes to `main` update the Pages package repository after a successful build.

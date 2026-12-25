@@ -9,7 +9,7 @@
 | Arch 单系统 | `flash-userdata-<profile>.zip` | `userdata`，刷写会覆盖原有用户数据 |
 | Android / Arch 双系统 | `flash-linux-<profile>.zip` | `linux`，刷写会覆盖该分区上的旧 Linux |
 
-正式发布覆盖 TTY、GNOME、Plasma Desktop（`kde`）、Plasma Mobile（`plasma-mobile`）、Niri、Denial Desktop（`denial`）和 Denial Mobile（`denial-mobile`），每种配置提供两个布局，共 14 份。下载时只取自己所需的布局和配置。 [GitHub Releases](https://github.com/Murkiness4095/arch-sheng/releases) · [桌面配置](desktop.md)
+从成功的 [Actions 构建](https://github.com/Murkiness4095/arch-sheng/actions/workflows/build-single.yml)下载所需的 `flash-<布局>-<配置>` ZIP。可用配置见[桌面配置](desktop.md)。
 
 ## 生成刷写计划
 

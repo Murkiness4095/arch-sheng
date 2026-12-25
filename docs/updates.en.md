@@ -8,4 +8,4 @@ After booting the fallback kernel from U-Boot, run `sudo sheng-boot rollback` to
 
 Official images include the [Arch Sheng package repository](https://murkiness4095.github.io/arch-sheng/sheng.db) and its public key. The signing key fingerprint is `A65F04B9A574102C80A6419C2514325F46504FB2`. Increment `pkgver` or `pkgrel` when releasing a changed kernel so pacman can detect the upgrade.
 
-Kernel rollback keeps the upgraded userspace and firmware in place. See the [release guide](release.en.md#what-triggers-a-release) for CI behavior.
+Kernel rollback keeps the upgraded userspace and firmware in place. See the [build guide](release.en.md#ci-builds-and-pages) for CI behavior.

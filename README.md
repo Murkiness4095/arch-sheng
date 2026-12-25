@@ -8,9 +8,9 @@
 
 | 你要做什么 | 从这里开始 |
 | --- | --- |
-| 下载镜像、确认刷写布局 | [GitHub Releases](https://github.com/Murkiness4095/arch-sheng/releases) · [安装指南](docs/install.md) |
+| 下载镜像、确认刷写布局 | [Actions 构建产物](https://github.com/Murkiness4095/arch-sheng/actions/workflows/build-single.yml) · [安装指南](docs/install.md) |
 | 更新已装系统、回退内核 | [滚动更新与内核回退](docs/updates.md) |
 | 选桌面、查看输入法和快捷键 | [桌面配置](docs/desktop.md) |
 | 查看 CI 何时发布、维护自己的软件源 | [构建与发布](docs/release.md) |
 
-周三定时任务负责构建验证和检查新内核。没有符合条件的内核更新时，本次不会发 Release。正式发布由推送到 `main` 触发，包括自动合并的内核更新 PR。
+周三定时任务负责构建验证和检查新内核。推送到 `main` 后，构建通过即更新 Pages 软件源。
